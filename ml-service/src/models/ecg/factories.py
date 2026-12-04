@@ -2,10 +2,10 @@
 ECG model factories.
 """
 
+from .cnn1d import CNN1D
 from .cnn_bilstm_attention import (
     CNNBiLSTMAttention,
 )
-from .cnn1d import CNN1D
 from .xresnet1d import XResNet1D
 
 

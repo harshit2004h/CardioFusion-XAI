@@ -7,7 +7,10 @@ export async function runMlInference(urls: Record<string, InferenceAsset>) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(Object.fromEntries(Object.entries(urls).map(([modality, asset]) => [modality, typeof asset === "string" ? { url: asset } : asset]))),
+    body: JSON.stringify({
+      ...Object.fromEntries(Object.entries(urls).map(([modality, asset]) => [modality, typeof asset === "string" ? { url: asset } : asset])),
+      explain: config.mlExplain,
+    }),
     signal: AbortSignal.timeout(5 * 60 * 1000),
   });
   if (!response.ok) throw new Error(`ML service returned ${response.status}.`);

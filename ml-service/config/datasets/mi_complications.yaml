@@ -118,7 +118,7 @@ targets:
       raw_label: "A_V_BLOK"
 
     - name: "pulmonary_edema"
-      raw_label: "OTEC_LANC"
+      raw_label: "OTEK_LANC"
 
     - name: "myocardial_rupture"
       raw_label: "RAZRIV"
@@ -307,7 +307,7 @@ disease_roles:
     role: "post_mi_complication"
     evidence_strength: "strong"
     source_target:
-      - "OTEC_LANC"
+      - "OTEK_LANC"
 
   recurrent_mi:
     role: "post_mi_complication"

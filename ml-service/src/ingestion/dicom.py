@@ -52,7 +52,20 @@ def read_document(path: Path) -> DicomContent:
     return DicomContent(text="\n".join(text_parts), metadata=metadata)
 
 
-def read_ecg_waveform(path: Path, target_samples: int = 1000, target_rate: int = 100) -> tuple[np.ndarray, dict[str, int | float]]:
+def _code_meaning(item, keyword: str) -> str | None:
+    sequence = getattr(item, keyword, None)
+    if not sequence:
+        return None
+    entry = sequence[0]
+    for attribute in ("CodeMeaning", "CodeValue"):
+        value = getattr(entry, attribute, None)
+        if value:
+            return str(value)
+    return None
+
+
+def read_ecg_signal(path: Path) -> tuple[np.ndarray, float, list[str] | None, list[str | None] | None]:
+    """DICOM 12-lead ECG -> (signal [channels, samples], sampling rate, lead labels, amplitude units)."""
     dataset = read_dataset(path)
     sequence = getattr(dataset, "WaveformSequence", None)
     if not sequence:
@@ -60,30 +73,33 @@ def read_ecg_waveform(path: Path, target_samples: int = 1000, target_rate: int =
     try:
         from pydicom.waveforms.numpy_handler import multiplex_array
 
-        waveform = np.asarray(multiplex_array(dataset, 0, as_raw=False), dtype=np.float32)
+        waveform = np.asarray(multiplex_array(dataset, 0, as_raw=False), dtype=np.float64)
     except Exception as exc:
         raise DicomProcessingError(f"Could not decode DICOM ECG waveform: {exc}") from exc
     if waveform.ndim != 2:
         raise DicomProcessingError("DICOM ECG waveform has an invalid shape.")
     group = sequence[0]
-    channels = int(getattr(group, "NumberOfWaveformChannels", waveform.shape[1]))
-    sample_rate = float(getattr(group, "SamplingFrequency", target_rate))
-    if channels < 12 or waveform.shape[1] < 12:
-        raise DicomProcessingError(f"DICOM ECG provides {min(channels, waveform.shape[1])} leads; 12 are required.")
-    waveform = waveform[:, :12]
-    duration = waveform.shape[0] / sample_rate
-    if duration < 10.0:
-        raise DicomProcessingError("DICOM ECG recording is shorter than the required 10 seconds.")
-    source_time = np.linspace(0.0, duration, waveform.shape[0], endpoint=False)
-    target_time = np.arange(target_samples, dtype=np.float32) / target_rate
-    waveform = np.stack([np.interp(target_time, source_time, waveform[:, lead]) for lead in range(12)], axis=0)
-    return waveform.astype(np.float32), {
-        "leads": 12,
-        "duration_seconds": 10.0,
-        "sampling_rate": target_rate,
-        "source_sampling_rate": sample_rate,
-        "quality_score": 1.0,
-    }
+    if not getattr(group, "SamplingFrequency", None):
+        raise DicomProcessingError("DICOM ECG does not declare its SamplingFrequency.")
+    sample_rate = float(group.SamplingFrequency)
+    channels = list(getattr(group, "ChannelDefinitionSequence", []) or [])
+    names: list[str] | None = None
+    units: list[str | None] | None = None
+    if len(channels) == waveform.shape[1]:
+        labels = [_code_meaning(channel, "ChannelSourceSequence") for channel in channels]
+        names = [label or f"channel_{index + 1}" for index, label in enumerate(labels)] if any(labels) else None
+        declared_units = [_code_meaning(channel, "ChannelSensitivityUnitsSequence") for channel in channels]
+        units = declared_units if any(declared_units) else None
+    if waveform.shape[1] < 12:
+        raise DicomProcessingError(f"DICOM ECG provides {waveform.shape[1]} leads; 12 are required.")
+    return waveform.T, sample_rate, names, units
+
+
+def read_ecg_waveform(path: Path) -> tuple[np.ndarray, dict[str, int | float | str]]:
+    """DICOM ECG -> model-ready filtered [12, 1000] 100 Hz waveform (see ecg_waveform.read_ecg_file)."""
+    from .ecg_waveform import read_ecg_file
+
+    return read_ecg_file(path, "dicom")
 
 
 def read_echo_frames(path: Path, frames: int = 32, size: int = 112) -> tuple[np.ndarray, dict[str, int | float | str]]:

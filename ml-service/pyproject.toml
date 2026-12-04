@@ -205,6 +205,12 @@ addopts = [
     "--strict-markers"
 ]
 
+# Deprecations raised inside third-party FastAPI/Starlette test utilities, not project code.
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+]
+
 markers = [
     "unit: unit tests",
     "integration: integration tests",

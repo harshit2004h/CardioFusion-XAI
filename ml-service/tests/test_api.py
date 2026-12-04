@@ -4,7 +4,6 @@ from api import main as api_main
 from api.dependencies import get_inference_service
 from api.main import app
 
-
 client = TestClient(app)
 
 

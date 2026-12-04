@@ -10,9 +10,10 @@ import requests
 
 ALLOWED_FORMATS = {
     "biomarkers": {"pdf", "jpg", "jpeg", "png"},
-    "ecg": {"dicom", "dat", "csv", "scp", "edf"},
+    # SCP-ECG is a binary format with no parser here, so it is not accepted.
+    "ecg": {"dicom", "dat", "csv", "edf"},
     "ecg_header": {"hea"},
-    "echo": {"mp4", "avi"},
+    "echo": {"mp4", "avi", "dicom"},
 }
 
 

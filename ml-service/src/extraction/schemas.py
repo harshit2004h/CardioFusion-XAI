@@ -8,6 +8,11 @@ class ExtractedTest(BaseModel):
     unit: str | None = None
     reference_range: str | None = None
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    # Value in the unit the model was trained on; None when it could not be used.
+    normalized_value: float | None = None
+    normalized_unit: str | None = None
+    unit_status: str | None = None
+    rejection_reason: str | None = None
 
 
 class DocumentExtraction(BaseModel):

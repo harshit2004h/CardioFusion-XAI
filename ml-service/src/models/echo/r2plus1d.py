@@ -1,14 +1,11 @@
 import torch
 import torch.nn as nn
-
 from torchvision.models.video import (
-    r2plus1d_18,
     R2Plus1D_18_Weights,
+    r2plus1d_18,
 )
 
-from .regression_heads import (
-    EFRegressionHead
-)
+from .regression_heads import EFRegressionHead
 
 
 class R2Plus1DRegressor(

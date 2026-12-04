@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
@@ -50,7 +50,7 @@ class BiomarkerImputer:
             keep_empty_features=True,
         )
 
-    def fit(self, df: pd.DataFrame) -> "BiomarkerImputer":
+    def fit(self, df: pd.DataFrame) -> BiomarkerImputer:
         if not isinstance(df, pd.DataFrame):
             raise TypeError("df must be a pandas DataFrame.")
 

@@ -187,8 +187,6 @@ def evaluate_predictions(
 
 
 
-import numpy as np
-import torch
 
 
 @torch.no_grad()

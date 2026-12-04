@@ -4,14 +4,17 @@ This module deliberately contains no dataset-training entry point, CLI or epoch 
 The full experiment workflow lives in Jupyter notebooks.
 """
 from __future__ import annotations
+
 from typing import Any
+
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.metrics import accuracy_score, f1_score, log_loss
+from sklearn.model_selection import train_test_split
+
 from src.training.biomarker_training_data import BiomarkerSourceData
 from src.training.losses import MaskedBCEWithLogitsLoss, MaskedCrossEntropyLoss, MultiTaskLoss
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, f1_score, log_loss
 
 
 def split_indices(data: BiomarkerSourceData, seed: int = 42):
@@ -46,7 +49,8 @@ def make_loss(target_specs: dict[str, dict[str, Any]], train_targets: dict[str, 
             target = np.asarray(train_targets[f"{task}__target"], dtype=float).reshape(-1)
             mask = np.asarray(train_targets[f"{task}__mask"], dtype=float).reshape(-1) > 0
             observed = target[mask]
-            positives = int((observed == 1).sum()); negatives = int((observed == 0).sum())
+            positives = int((observed == 1).sum())
+            negatives = int((observed == 0).sum())
             pos_weight = torch.tensor([negatives / max(positives, 1)], dtype=torch.float32) if positives and negatives else None
             losses[task] = MaskedBCEWithLogitsLoss(pos_weight=pos_weight)
         elif spec["type"] == "multiclass":
@@ -71,7 +75,8 @@ def multiclass_test_metrics(frame: pd.DataFrame, task: str) -> dict[str, Any]:
         if total <= 0 or not np.isclose(total, 1.0, atol=1e-4):
             continue
         probabilities = probabilities / total
-        y_true.append(int(group["true"].iloc[0])); distributions.append(probabilities)
+        y_true.append(int(group["true"].iloc[0]))
+        distributions.append(probabilities)
     if not y_true:
         return {"status": "no_complete_multiclass_distributions"}
     probs = np.asarray(distributions, dtype=np.float64)

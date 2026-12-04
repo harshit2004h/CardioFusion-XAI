@@ -1,6 +1,7 @@
 import torch
 import torchvision.transforms.functional as F
 
+
 class ResizeVideo:
     """Resizes all frames in a video tensor to the specified spatial size."""
     def __init__(self, size: tuple = (112, 112)):

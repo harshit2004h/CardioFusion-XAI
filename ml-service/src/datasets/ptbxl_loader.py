@@ -15,7 +15,6 @@ from torch.utils.data import DataLoader
 
 from .ecg_dataset import PTBXLDataset
 
-
 DIAGNOSTIC_LABELS = [
     "NORM",
     "MI",

@@ -1,9 +1,7 @@
 import torch
 import torch.nn as nn
 
-from .multitask_heads import (
-    ECGMultiTaskHeads
-)
+from .multitask_heads import ECGMultiTaskHeads
 
 
 class Bottleneck1D(nn.Module):

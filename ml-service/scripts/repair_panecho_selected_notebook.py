@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-
 PATH = (
     Path(__file__).resolve().parents[1]
     / "notebooks/03_training/echo/04_panecho_selected_finetuning_training.ipynb"

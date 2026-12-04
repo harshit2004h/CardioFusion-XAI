@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "model": "cnn_bilstm_attention",
+  "base_model_sha256": "880a7d47d883a05de6da3e316bdcfba348963e675a30b6cabf42be1ad7742958",
+  "note": "Despite the historical directory name '100hz_record_zscore', this checkpoint was trained with per-lead train-global z-score statistics (preprocessing notebook cell 24 overrides record_zscore).",
+  "lead_order": [
+    "I",
+    "II",
+    "III",
+    "AVR",
+    "AVL",
+    "AVF",
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6"
+  ],
+  "amplitude_unit": "mV",
+  "sampling_rate_hz": 100,
+  "duration_seconds": 10,
+  "highpass": {
+    "enabled": true,
+    "type": "butterworth_highpass",
+    "cutoff_hz": 0.5,
+    "order": 3,
+    "zero_phase": true
+  },
+  "resampling": "scipy.signal.resample_poly",
+  "normalization": {
+    "mode": "train_global_zscore",
+    "mean": [
+      -1.7287096852669492e-05,
+      -1.1076696864620317e-05,
+      6.01620467932662e-06,
+      1.4201524209056515e-05,
+      -1.0712707080529071e-05,
+      -1.5215753137454158e-06,
+      3.6631320199376205e-06,
+      -2.5839033696684055e-05,
+      1.2979329767404124e-05,
+      1.8164120774599724e-05,
+      1.365622847515624e-05,
+      -6.053624747437425e-05
+    ],
+    "std": [
+      0.14811591804027557,
+      0.15150758624076843,
+      0.14698606729507446,
+      0.13057397305965424,
+      0.12663371860980988,
+      0.12955299019813538,
+      0.20770563185214996,
+      0.32318779826164246,
+      0.3146500885486603,
+      0.2825658917427063,
+      0.24588510394096375,
+      0.19667793810367584
+    ],
+    "epsilon": 1e-08,
+    "sample_count": 17441000,
+    "fit_folds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  }
+}

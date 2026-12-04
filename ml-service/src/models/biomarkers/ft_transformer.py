@@ -1,13 +1,8 @@
 import torch
 import torch.nn as nn
 
-from .input_adapters import (
-    SourceInputAdapter
-)
-
-from .multitask_heads import (
-    BiomarkerMultiTaskHeads
-)
+from .input_adapters import SourceInputAdapter
+from .multitask_heads import BiomarkerMultiTaskHeads
 
 
 class BiomarkerFTTransformer(

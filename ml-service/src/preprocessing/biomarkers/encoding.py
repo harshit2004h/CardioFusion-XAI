@@ -25,7 +25,7 @@ class BiomarkerEncoder:
         self.feature_names_: list[str] = []
         self._fitted = False
 
-    def fit(self, df: pd.DataFrame) -> "BiomarkerEncoder":
+    def fit(self, df: pd.DataFrame) -> BiomarkerEncoder:
         self.categorical_columns_ = list(
             df.select_dtypes(
                 include=["object", "string", "category", "bool"]

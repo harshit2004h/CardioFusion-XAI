@@ -18,6 +18,7 @@ class ExplanationService:
 
     def explain_biomarker(self, item: Any) -> dict[str, Any]:
         import pandas as pd
+
         from src.xai.biomarker_shap import explain_tabular_prediction
 
         source = item.source
@@ -54,6 +55,8 @@ class ExplanationService:
         if self.models.ecg_model is None:
             raise RuntimeError("ECG model is unavailable.")
         predictions = self.models.predict_ecg(waveform)
+        # Attribute in the exact input space the model saw.
+        model_input = self.models.ecg_model_input(waveform)
         output_names = [*self.models.ecg_diagnostic_targets, *self.models.ecg_rhythm_targets]
         output_keys = {name: name.removeprefix("RHYTHM_") for name in output_names}
         ordered = sorted(
@@ -70,8 +73,14 @@ class ExplanationService:
                 continue
             head, index = lookup[label]
             explanations.append({"label": label, "model_probability": probability,
-                                 **integrated_gradients_ecg(self.models.ecg_model, waveform, index, task=head, device=self.models.device)})
-        return {"method": "IntegratedGradients", "explained_outputs": explanations}
+                                 **integrated_gradients_ecg(self.models.ecg_model, model_input, index, task=head, device=self.models.device)})
+        return {
+            "method": "IntegratedGradients",
+            "input_space": "train_zscore_normalized",
+            "baseline_meaning": "zero in normalized space = the PTB-XL training mean of each lead",
+            "lead_names": ["I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"],
+            "explained_outputs": explanations,
+        }
 
     def explain_echo(self, clip: np.ndarray) -> dict[str, Any]:
         from src.xai.echo_explainer import temporal_occlusion_explanation
@@ -80,6 +89,7 @@ class ExplanationService:
             raise RuntimeError("Echo model is unavailable.")
         if self.models.echo_backend == "panecho":
             import torch
+
             from src.models.echo.panecho import decode_outputs
 
             def predict_function(array: np.ndarray) -> float:

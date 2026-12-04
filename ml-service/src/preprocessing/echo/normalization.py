@@ -1,5 +1,6 @@
 import torch
 
+
 class NormalizeVideo:
     """Normalizes video tensors using Kinetics-400 statistics."""
     def __init__(self, mean=(0.43216, 0.394666, 0.37645), std=(0.22803, 0.22145, 0.216989)):

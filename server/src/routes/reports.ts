@@ -10,8 +10,8 @@ import { runMlInference } from "../services/ml.js";
 
 const allowedExtensions: Record<string, Set<string>> = {
   biomarkers: new Set([".pdf", ".jpg", ".jpeg", ".png"]),
-  ecg: new Set([".dcm", ".dicom", ".dat", ".hea", ".csv", ".scp", ".edf"]),
-  echo: new Set([".avi", ".mp4"]),
+  ecg: new Set([".dcm", ".dicom", ".dat", ".hea", ".csv", ".edf"]),
+  echo: new Set([".avi", ".mp4", ".dcm", ".dicom"]),
 };
 
 class UploadValidationError extends Error {

@@ -31,14 +31,20 @@ type Risk = {
   detected_from?: string[];
   measurement?: Measurement;
   finding?: Finding;
+  limitations?: string[];
 };
-type ModalityResult = { status?: string; available?: boolean; details?: { error?: string; missing_required_features?: string[]; model?: string } };
+type ModalityResult = { status?: string; available?: boolean; details?: { error?: string; missing_required_features?: string[]; rejected_values?: Record<string, string>; model?: string } };
+type BiomarkerExplanation = { dataset?: string; target?: string; calibration_status?: string; output?: number; base_value?: number; feature_contributions?: Array<{ feature: string; shap_value: number }>; warning?: string };
+type EcgExplanation = { explained_outputs?: Array<{ label: string; model_probability: number; lead_importance?: Record<string, number> }>; baseline_meaning?: string };
+type EchoExplanation = { original_output?: number; windows?: Array<{ start_frame: number; end_frame_exclusive: number; output_difference: number }>; warning?: string };
+type ModalityExplanation = { status?: string; error?: string; explanation?: BiomarkerExplanation & EcgExplanation & EchoExplanation };
+type Explainability = { status?: string; modalities?: Partial<Record<ModalityKey, ModalityExplanation>> };
 type Report = {
   id: string;
   label: string;
   status: string;
   modalities: string[];
-  result?: { disease_results?: Risk[]; modalities?: Record<string, ModalityResult> };
+  result?: { disease_results?: Risk[]; modalities?: Record<string, ModalityResult>; explainability?: Explainability };
   recommendations?: { source?: string; model?: string; summary?: string; recommendations?: string[] };
   errorMessage?: string | null;
   createdAt: string;
@@ -454,9 +460,9 @@ function TrendChart({ trend }: { trend: { name: string; points: Array<{ value: n
 
 function UploadPanel({ files, setFiles, busy, submit }: { files: Record<ModalityKey, File[]>; setFiles: React.Dispatch<React.SetStateAction<Record<ModalityKey, File[]>>>; busy: boolean; submit: () => void }) {
   const inputs: Array<{ key: ModalityKey; label: string; hint: string; accept: string; unlocks: string; Icon: LucideIcon }> = [
-    { key: "biomarkers", label: "Blood report", hint: "PDF, JPG, JPEG or PNG", accept: ".pdf,.jpg,.jpeg,.png", unlocks: "Heart-attack label score, 10-year CHD risk, heart-failure cohort score", Icon: FlaskConical },
-    { key: "ecg", label: "ECG", hint: "DICOM, DAT + HEA, CSV, SCP or EDF", accept: ".dcm,.dicom,.dat,.hea,.csv,.scp,.edf", unlocks: "Rhythm, ST/T, hypertrophy and infarction label signals", Icon: Activity },
-    { key: "echo", label: "Echo video", hint: "AVI or MP4", accept: ".avi,.mp4", unlocks: "Measured ejection fraction with an uncertainty interval", Icon: Video },
+    { key: "biomarkers", label: "Blood report", hint: "PDF, JPG, JPEG or PNG", accept: ".pdf,.jpg,.jpeg,.png", unlocks: "Heart-attack label score (conventional troponin I in ng/mL) and 10-year CHD risk", Icon: FlaskConical },
+    { key: "ecg", label: "ECG", hint: "DICOM, DAT + HEA, CSV or EDF (12-lead, at least 10 s)", accept: ".dcm,.dicom,.dat,.hea,.csv,.edf", unlocks: "Rhythm, ST/T, hypertrophy and infarction label signals", Icon: Activity },
+    { key: "echo", label: "Echo video", hint: "AVI, MP4 or DICOM cine (apical 4-chamber)", accept: ".avi,.mp4,.dcm,.dicom", unlocks: "Measured ejection fraction with an uncertainty interval", Icon: Video },
   ];
   const chosenCount = Object.values(files).filter((picked) => picked.length).length;
   return <div className="dashboard-content fade-up">
@@ -553,8 +559,66 @@ function SignalCard({ item, analyzed }: { item: Risk; analyzed: Set<ModalityKey>
     </> : null}
     {components.length ? <div className="component-list">{components.map(([label, score]) => <div key={label}><span>{label}</span><small>{item.uncalibrated_components?.includes(label) ? "uncalibrated" : "calibrated"}</small><b>{formatPercent(score)}</b></div>)}</div> : null}
     <p className="result-explanation">{explanation}</p>
+    {item.limitations?.length ? <div className="limitations"><b>Known limitations</b><ul>{item.limitations.map((text) => <li key={text}>{text}</li>)}</ul></div> : null}
     <NextEvidence diseaseKey={resultKey(item)} analyzed={analyzed} />
   </article>;
+}
+
+// ---------------------------------------------------------------------------
+// Explanations (per model; there is no trained fusion model to explain)
+// ---------------------------------------------------------------------------
+
+const readable = (name: string) => name.replaceAll("_", " ");
+
+function ContributionBars({ rows, unit }: { rows: Array<{ label: string; value: number }>; unit?: (value: number) => string }) {
+  const scale = Math.max(...rows.map((row) => Math.abs(row.value)), 1e-9);
+  return <div className="xai-bars">{rows.map((row) => <div key={row.label}>
+    <span>{row.label}</span>
+    <i className={row.value >= 0 ? "up" : "down"}><em style={{ width: `${(Math.abs(row.value) / scale) * 100}%` }} /></i>
+    <b>{unit ? unit(row.value) : row.value.toFixed(3)}</b>
+  </div>)}</div>;
+}
+
+function ExplanationsSection({ explainability }: { explainability?: Explainability }) {
+  const entries = Object.entries(explainability?.modalities ?? {}) as Array<[ModalityKey, ModalityExplanation]>;
+  if (!entries.length) return null;
+  const signedPoints = (value: number) => `${value >= 0 ? "+" : DASH}${Math.abs(value * 100).toFixed(1)} pts`;
+  return <section className="source-section" aria-label="Why the models produced these outputs">
+    <div className="source-head"><span className="source-icon"><Sparkles size={17} /></span><div><span className="eyebrow">Explainability</span><h3 className="serif">What drove each model</h3></div></div>
+    <div className="result-grid">{entries.map(([modality, entry]) => {
+      const explanation = entry.explanation;
+      let body: React.ReactNode = <p className="result-explanation">No explanation was produced{entry.error ? `: ${entry.error}` : "."}</p>;
+      if (entry.status === "generated" && explanation && modality === "biomarkers") {
+        const rows = (explanation.feature_contributions ?? []).slice(0, 6).map((row) => ({ label: readable(row.feature), value: row.shap_value }));
+        body = <>
+          <p className="result-explanation">SHAP contributions to the {explanation.calibration_status === "platt" ? "calibrated probability" : "uncalibrated model score"}, relative to an average patient from the same training cohort ({isFiniteNumber(explanation.base_value) ? formatPercent(explanation.base_value) : "baseline"}). Positive values pushed the output up.</p>
+          <ContributionBars rows={rows} unit={signedPoints} />
+        </>;
+      } else if (entry.status === "generated" && explanation && modality === "ecg") {
+        body = <>
+          <p className="result-explanation">Integrated Gradients: the share of attribution carried by each lead for the model{"’"}s top outputs, relative to a waveform at the training-set mean.</p>
+          {(explanation.explained_outputs ?? []).map((output) => {
+            const leads = Object.entries(output.lead_importance ?? {});
+            const total = leads.reduce((sum, [, value]) => sum + value, 0) || 1;
+            const rows = leads.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([label, value]) => ({ label, value: value / total }));
+            return <div className="xai-group" key={output.label}><b>{output.label} {DOT} {formatPercent(output.model_probability)}</b>
+              <ContributionBars rows={rows} unit={(value) => `${(value * 100).toFixed(0)}%`} /></div>;
+          })}
+        </>;
+      } else if (entry.status === "generated" && explanation && modality === "echo") {
+        const rows = (explanation.windows ?? []).map((window) => ({ label: `Frames ${window.start_frame}${DASH}${window.end_frame_exclusive - 1}`, value: window.output_difference }));
+        body = <>
+          <p className="result-explanation">Temporal occlusion: how much the EF estimate ({isFiniteNumber(explanation.original_output) ? `${explanation.original_output.toFixed(1)}%` : "n/a"}) changes when each window of frames is replaced by the clip median. Larger bars mark frames the estimate depends on.</p>
+          <ContributionBars rows={rows} unit={(value) => `${value >= 0 ? "+" : DASH}${Math.abs(value).toFixed(1)} EF pts`} />
+        </>;
+      }
+      return <article className="result-card" key={modality}>
+        <div className="result-card-top"><h4>{modalityLabel(modality)}</h4><span className={`pill ${entry.status === "generated" ? "neutral" : "warn"}`}>{entry.status === "generated" ? "Generated" : "Not generated"}</span></div>
+        {body}
+        <p className="xai-note">Explanations describe model behaviour relative to a baseline. They are not causal and not a clinical localisation.</p>
+      </article>;
+    })}</div>
+  </section>;
 }
 
 function MeasurementCard({ group, analyzed }: { group: MeasurementGroup; analyzed: Set<ModalityKey> }) {
@@ -637,7 +701,8 @@ function AnalysisPanel({ report, loaded }: { report?: Report; loaded: boolean })
     </section>
 
     {issues.length ? <section className="modality-issues" aria-label="Evidence that couldn't be analyzed">
-      {issues.map(([modality, detail]) => <div key={modality}><strong>{modalityLabel(modality)} wasn{"’"}t fully analyzed</strong><span>{detail.details?.error ?? (detail.details?.missing_required_features?.length ? `The report is missing required fields: ${detail.details.missing_required_features.join(", ")}.` : `Processing status: ${detail.status?.replaceAll("_", " ")}.`)}</span></div>)}
+      {issues.map(([modality, detail]) => <div key={modality}><strong>{modalityLabel(modality)} wasn{"’"}t fully analyzed</strong><span>{detail.details?.error ?? (detail.details?.missing_required_features?.length ? `The report is missing required fields: ${detail.details.missing_required_features.join(", ")}.` : `Processing status: ${detail.status?.replaceAll("_", " ")}.`)}</span>
+        {Object.entries(detail.details?.rejected_values ?? {}).map(([feature, reason]) => <span key={feature}>{feature.replaceAll("_", " ")}: {reason}</span>)}</div>)}
     </section> : null}
 
     {results.length && (guidance?.summary || guidance?.recommendations?.length) ? <section className="recommendations-panel" aria-label="Suggested next steps">
@@ -655,6 +720,8 @@ function AnalysisPanel({ report, loaded }: { report?: Report; loaded: boolean })
       </div>
     </section>)}
     {unassigned.length ? <section className="source-section"><div className="result-grid">{unassigned.map((item) => <SignalCard key={resultKey(item)} item={item} analyzed={analyzed} />)}</div></section> : null}
+
+    {results.length ? <ExplanationsSection explainability={report.result?.explainability} /> : null}
 
     {!results.length && !failed ? <div className="analysis-empty"><HeartPulse size={27} /><h3>No results from this evidence</h3><p>The uploaded files didn{"’"}t produce a score or measurement for any supported condition. Check the notes above, or add other evidence.</p><Link className="coral-button" href="/dashboard/upload"><UploadCloud size={16} /> Add evidence</Link></div> : null}
 

@@ -55,6 +55,12 @@
   },
   {
     "modality": "biomarker",
+    "target": "otek_lanc",
+    "status": "platt",
+    "artifact": "selected_models/v1/biomarkers/mi_complications/selected_gbdt_stacking/otek_lanc.pkl"
+  },
+  {
+    "modality": "biomarker",
     "target": "razriv",
     "status": "uncalibrated: insufficient class support",
     "artifact": null
@@ -62,8 +68,8 @@
   {
     "modality": "biomarker",
     "target": "dressler",
-    "status": "platt",
-    "artifact": "selected_models/v1/biomarkers/mi_complications/selected_gbdt_stacking/dressler.pkl"
+    "status": "uncalibrated: no evidence of discrimination (calibration-split AUROC 95% CI includes 0.5)",
+    "artifact": null
   },
   {
     "modality": "biomarker",
@@ -74,8 +80,8 @@
   {
     "modality": "biomarker",
     "target": "rec_im",
-    "status": "platt",
-    "artifact": "selected_models/v1/biomarkers/mi_complications/selected_gbdt_stacking/rec_im.pkl"
+    "status": "uncalibrated: no evidence of discrimination (calibration-split AUROC 95% CI includes 0.5)",
+    "artifact": null
   },
   {
     "modality": "biomarker",

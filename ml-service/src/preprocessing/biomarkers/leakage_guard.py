@@ -11,18 +11,17 @@ Project-specific rules from the design document:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 import pandas as pd
 
-
 DATASET_TARGETS = {
-    "zheen": {"heart_attack", "heart_attack_prediction", "output"},
+    "zheen": {"result", "heart_attack", "heart_attack_prediction", "output", "target"},
     "uci_heart_failure": {"death_event"},
     "mi_complications": {
         "fibr_preds", "preds_tah", "jelud_tah", "fibr_jelud",
-        "a_v_blok", "otek_lanc", "rec_im", "let_is",
+        "a_v_blok", "o_l_post", "otek_lanc", "rec_im", "let_is",
         "razriv", "dressler", "zsn", "p_im_sten",
     },
     "framingham": {"tenyearchd"},
@@ -32,7 +31,8 @@ DATASET_FORBIDDEN = {
     # Follow-up duration directly encodes survival information.
     "uci_heart_failure": {"time"},
     "zheen": set(),
-    "mi_complications": set(),
+    # Day-2/3 variables are recorded after the end-of-day-1 prediction time.
+    "mi_complications": {"r_ab_2_n", "r_ab_3_n", "na_r_2_n", "na_r_3_n", "not_na_2_n", "not_na_3_n"},
     "framingham": set(),
 }
 

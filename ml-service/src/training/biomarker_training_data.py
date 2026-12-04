@@ -72,7 +72,7 @@ def _numeric_series(series: pd.Series) -> pd.Series:
 def _binary_target(series: pd.Series, name: str) -> pd.Series:
     values = _numeric_series(series)
     unique = set(values.dropna().unique().tolist())
-    if not unique or not unique.issubset({0, 1, 0.0, 1.0}):
+    if not unique or not unique.issubset({0, 1}):
         raise ValueError(f"Target {name!r} must be binary 0/1; observed values: {sorted(map(str, unique))[:20]}")
     return values.astype(float)
 
@@ -151,12 +151,23 @@ def _canonicalize_framingham(frame: pd.DataFrame) -> BiomarkerSourceData:
     return BiomarkerSourceData("framingham", features, {"ten_year_chd_risk": target}, {"ten_year_chd_risk": {"type": "binary"}}, {})
 
 
+# Prediction time for MI complications is the end of hospital day 1. Variables
+# recorded on day 2 or 3 (pain relapse, opioid and NSAID use) are measured after
+# that point, often after a complication has already started, so they are
+# temporal leakage and are excluded.
+MI_POST_PREDICTION_TIME_FEATURES: tuple[str, ...] = (
+    "r_ab_2_n", "r_ab_3_n", "na_r_2_n", "na_r_3_n", "not_na_2_n", "not_na_3_n",
+)
+
+
 def _canonicalize_mi(frame: pd.DataFrame) -> BiomarkerSourceData:
     df = normalise_frame(frame)
     known_targets = {
         "fibr_preds": "fibr_preds", "preds_tah": "preds_tah", "jelud_tah": "jelud_tah",
         "fibr_jelud": "fibr_jelud", "a_v_blok": "a_v_blok", "o_l_post": "o_l_post",
-        "otec_lanc": "otec_lanc", "razriv": "razriv", "dressler": "dressler",
+        # OTEK_LANC (pulmonary edema) is an outcome. It was previously misspelled
+        # "otec_lanc", which let it leak into every model as a predictor.
+        "otek_lanc": "otek_lanc", "razriv": "razriv", "dressler": "dressler",
         "zsn": "zsn", "rec_im": "rec_im",
         "p_im_sten": "p_im_sten", "let_is": "let_is",
     }
@@ -164,7 +175,10 @@ def _canonicalize_mi(frame: pd.DataFrame) -> BiomarkerSourceData:
     if not target_columns:
         raise ValueError("MI Complications CSV contains none of the configured outcome columns.")
     id_columns = {"id", "unnamed_0", "record_id"}
-    excluded = set(target_columns.values()) | id_columns
+    # Every outcome column is excluded, even ones not modelled here, so no
+    # complication can be used to predict another.
+    outcome_columns = set(known_targets.values()) | {"otec_lanc"}
+    excluded = outcome_columns | id_columns | set(MI_POST_PREDICTION_TIME_FEATURES)
     raw_features = df.drop(columns=[column for column in excluded if column in df.columns]).apply(pd.to_numeric, errors="coerce")
     # Drop features with more than half their entries missing, as specified in project data review.
     raw_features = raw_features.loc[:, raw_features.isna().mean() <= 0.50]
@@ -178,7 +192,7 @@ def _canonicalize_mi(frame: pd.DataFrame) -> BiomarkerSourceData:
     for task, column in target_columns.items():
         values = _numeric_series(df[column])
         observed = sorted(values.dropna().unique().tolist())
-        if len(observed) == 2 and set(observed).issubset({0, 1, 0.0, 1.0}):
+        if len(observed) == 2 and set(observed).issubset({0, 1}):
             targets[task] = values.astype(float)
             specs[task] = {"type": "binary"}
         elif task == "let_is" and len(observed) >= 2:

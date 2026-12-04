@@ -48,7 +48,7 @@ class BiomarkerFeatureSelector:
         self.selected_columns_: list[str] = []
         self._fitted = False
 
-    def fit(self, X: pd.DataFrame, y) -> "BiomarkerFeatureSelector":
+    def fit(self, X: pd.DataFrame, y) -> BiomarkerFeatureSelector:
         if X.empty:
             raise ValueError("X is empty.")
 
@@ -62,6 +62,7 @@ class BiomarkerFeatureSelector:
             for column, keep in zip(
                 self.input_columns_,
                 variance_mask,
+                strict=True,
             )
             if keep
         ]
@@ -96,6 +97,7 @@ class BiomarkerFeatureSelector:
             for column, keep in zip(
                 self.variance_columns_,
                 mask,
+                strict=True,
             )
             if keep
         ]

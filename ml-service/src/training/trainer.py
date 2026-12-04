@@ -5,8 +5,9 @@ import copy
 import math
 import os
 import random
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 import numpy as np
 import torch
@@ -27,7 +28,7 @@ class EarlyStopping:
         self.patience = patience
         self.mode = mode
         self.min_delta = min_delta
-        self.best: Optional[float] = None
+        self.best: float | None = None
         self.bad_epochs = 0
 
     def step(self, value: float) -> bool:
@@ -66,8 +67,8 @@ class Trainer:
         optimizer: torch.optim.Optimizer,
         loss_fn: Callable[[Any, Any], Any],
         device: str | torch.device = "auto",
-        scheduler: Optional[Any] = None,
-        grad_clip_norm: Optional[float] = 1.0,
+        scheduler: Any | None = None,
+        grad_clip_norm: float | None = 1.0,
         amp: bool = True,
         checkpoint_dir: str | os.PathLike[str] = "artifacts/checkpoints",
     ):
@@ -171,7 +172,7 @@ class Trainer:
         train_loader,
         val_loader=None,
         epochs: int = 30,
-        early_stopping: Optional[EarlyStopping] = None,
+        early_stopping: EarlyStopping | None = None,
         monitor: str = "loss",
         save_name: str = "model.pt",
     ) -> list[dict[str, float]]:

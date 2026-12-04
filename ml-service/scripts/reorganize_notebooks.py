@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK_MOVES = {
     "notebooks/01_eda/six_dataset_quality_and_target_audit.ipynb": "notebooks/01_eda/01_global_dataset_quality_audit_eda.ipynb",

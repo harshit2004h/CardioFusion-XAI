@@ -101,12 +101,26 @@ class InferenceService:
                                     "dataset": adapter_input.source,
                                     "model": self.models.biomarker_model_name(adapter_input),
                                     "calibrated": self.models.biomarker_is_calibrated(adapter_input),
+                                    "model_inputs": {
+                                        name: float(value)
+                                        for name, value in zip(adapter_input.feature_names, adapter_input.values, strict=True)
+                                    },
                                 },
                             }
                         else:
                             missing = list(adapter_input.missing_features) if adapter_input else ["recognized biomarker features"]
-                            modalities[modality] = {"available": True, "status": "partial_extraction", "details": {"format": file_format, "missing_required_features": missing}}
-                            warnings.append({"code": "BIOMARKER_REQUIRED_FEATURES_MISSING", "message": f"The report does not contain enough configured features for a validated biomarker model: {', '.join(missing)}."})
+                            rejected = dict(adapter_input.rejected_features) if adapter_input else {}
+                            modalities[modality] = {"available": True, "status": "partial_extraction", "details": {
+                                "format": file_format,
+                                "dataset": adapter_input.source if adapter_input else None,
+                                "missing_required_features": missing,
+                                "rejected_values": rejected,
+                            }}
+                            reasons = "".join(f" {feature}: {reason}" for feature, reason in rejected.items())
+                            warnings.append({"code": "BIOMARKER_REQUIRED_FEATURES_MISSING", "message": (
+                                f"The report does not contain usable values for every feature of the closest validated biomarker model: "
+                                f"{', '.join(missing)}.{(' Values found but not usable:' + reasons) if reasons else ''}"
+                            )})
                     elif modality == "ecg":
                         if file_format == "dat" and reference.header_url is None:
                             raise ECGWaveformError("WFDB .dat ECG requires its matching .hea header file.")
@@ -128,7 +142,9 @@ class InferenceService:
                                     header_path.write_bytes(downloaded_header.read_bytes())
                                 waveform, waveform_metadata = read_ecg_file(dat_path, file_format)
                         else:
-                            waveform, waveform_metadata = read_ecg_file(path, file_format)
+                            waveform, waveform_metadata = read_ecg_file(
+                                path, file_format, getattr(reference, "sampling_rate", None)
+                            )
                         extraction[modality] = {"waveform": waveform_metadata}
                         if explain_requested:
                             explanation_inputs[modality] = waveform

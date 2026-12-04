@@ -61,6 +61,11 @@ diseases:
     threshold:
       positive_probability: 0.50
 
+    limitations:
+      - "In the Zheen cohort the heart-attack label is almost fully determined by the cardiac enzymes: troponin > 0.01 ng/mL or CK-MB > 6.3 ng/mL reproduces it with 98.7% accuracy. The model's near-perfect test performance therefore reflects that lab rule, not independent diagnostic skill."
+      - "Only a conventional troponin I in ng/mL is accepted. High-sensitivity troponin (ng/L) is rejected: the cohort's ~0.01 ng/mL (10 ng/L) cut-off lies below many healthy hs-troponin values."
+      - "Do not use for emergency triage; serial troponin testing and the ECG remain the clinical standard."
+
     notes:
       - "This is a model score for the Zheen cohort's binary heart-attack label, not a standalone clinical diagnosis or emergency triage test."
       - "PTB-XL MI superclass is shown only as an independent supporting ECG signal."
@@ -176,13 +181,16 @@ diseases:
     display_name: "Atrioventricular Block"
     category: "electrical_arrhythmic"
 
-    status: "research_only"
+    status: "unsupported"
+    reason: "The deployed ECG model predicts only the PTB-XL diagnostic superclasses (NORM, MI, STTC, CD, HYP) and nine rhythm labels; it has no output for these specific AV-block (1AVB, 2AVB, 3AVB) labels. See the Conduction Disturbance (CD) superclass signal instead."
 
     primary_modality: "ecg"
     primary_dataset: "ptbxl"
 
     primary_output_group:
-      - "AVB"
+      - "1AVB"
+      - "2AVB"
+      - "3AVB"
 
     specific_labels:
       - "first_degree"
@@ -199,7 +207,8 @@ diseases:
     display_name: "Left / Right Bundle Branch Block"
     category: "electrical_arrhythmic"
 
-    status: "research_only"
+    status: "unsupported"
+    reason: "The deployed ECG model predicts only the PTB-XL diagnostic superclasses (NORM, MI, STTC, CD, HYP) and nine rhythm labels; it has no output for these specific bundle-branch-block (CLBBB, ILBBB, CRBBB, IRBBB) labels. See the Conduction Disturbance (CD) superclass signal instead."
 
     primary_modality: "ecg"
     primary_dataset: "ptbxl"
@@ -220,7 +229,8 @@ diseases:
     display_name: "Other Conduction Abnormalities"
     category: "electrical_arrhythmic"
 
-    status: "research_only"
+    status: "unsupported"
+    reason: "The deployed ECG model predicts only the PTB-XL diagnostic superclasses (NORM, MI, STTC, CD, HYP) and nine rhythm labels; it has no output for these specific fascicular-block, WPW or IVCD labels. See the Conduction Disturbance (CD) superclass signal instead."
 
     primary_modality: "ecg"
     primary_dataset: "ptbxl"
@@ -235,6 +245,25 @@ diseases:
 
     threshold:
       positive_probability: 0.50
+
+
+  conduction_disturbance:
+    display_name: "Conduction Disturbance ECG Label Signal"
+    category: "electrical_arrhythmic"
+
+    status: "research_only"
+
+    primary_modality: "ecg"
+    primary_dataset: "ptbxl"
+    primary_output: "CD"
+
+    confirmatory_modalities: []
+
+    threshold:
+      positive_probability: 0.50
+
+    notes:
+      - "PTB-XL CD superclass pools AV blocks, bundle-branch and fascicular blocks, WPW and IVCD; it does not identify which one."
 
 
 # ============================================================
@@ -356,7 +385,8 @@ diseases:
     display_name: "Death Event in UCI Heart Failure Cohort"
     category: "cardiomyopathy_heart_failure"
 
-    status: "research_only"
+    status: "unsupported"
+    reason: "The selected UCI heart-failure model shows no demonstrated discrimination on held-out data (test AUROC 0.59, 95% bootstrap CI 0.40-0.80, 14 events in 45 patients), so its score is not reported. The cohort has only 299 patients."
 
     primary_modality: "biomarkers"
     primary_dataset: "uci_heart_failure"
@@ -369,6 +399,9 @@ diseases:
 
     threshold:
       positive_probability: 0.50
+
+    limitations:
+      - "Trained on 299 patients from one hospital; the score is uncalibrated and is shown only as a model score."
 
     notes:
       - "UCI Heart Failure represents mortality in patients with diagnosed heart failure."

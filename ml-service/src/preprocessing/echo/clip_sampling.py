@@ -1,5 +1,6 @@
-import torch
 import numpy as np
+import torch
+
 
 class TemporalSubsample:
     """Samples a fixed number of frames from a video tensor."""

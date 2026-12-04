@@ -1,7 +1,9 @@
 import torchvision.transforms as T
+
 from .clip_sampling import TemporalSubsample
-from .resize import ResizeVideo
 from .normalization import NormalizeVideo
+from .resize import ResizeVideo
+
 
 def get_echo_train_transforms():
     return T.Compose([

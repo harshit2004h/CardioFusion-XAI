@@ -9,8 +9,8 @@ from sklearn.metrics import (
     mean_absolute_error,
     mean_squared_error,
     precision_score,
-    recall_score,
     r2_score,
+    recall_score,
     roc_auc_score,
 )
 

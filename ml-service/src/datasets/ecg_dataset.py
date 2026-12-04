@@ -18,8 +18,8 @@ Targets:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional, Sequence
 
 import numpy as np
 import torch
@@ -54,7 +54,7 @@ class PTBXLDataset(Dataset):
 
     def __init__(
         self,
-        signals: Optional[np.ndarray],
+        signals: np.ndarray | None,
         labels_df,
         superclass_cols: Sequence[str],
         rhythm_cols: Sequence[str],

@@ -10,6 +10,8 @@ class FileReference(BaseModel):
     header_url: HttpUrl | None = None
     filename: str | None = None
     header_filename: str | None = None
+    # Only used for ECG text files that do not carry a time column.
+    sampling_rate: float | None = Field(default=None, gt=0, le=10000)
 
 
 class InferenceRequest(BaseModel):

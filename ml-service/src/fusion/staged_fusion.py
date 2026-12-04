@@ -208,6 +208,8 @@ class StagedFusionEngine:
             "status": status,
             "detected_from": [],
             "recommendations": [],
+            # Known scientific limitations travel with every result for this entry.
+            "limitations": list(config.get("limitations", []) or []),
         }
 
     def evaluate_disease(self, disease: str, predictions: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:

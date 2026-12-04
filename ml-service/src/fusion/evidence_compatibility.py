@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 VALID_ROLES = {
     "direct_dataset_prediction",
     "direct_measurement",

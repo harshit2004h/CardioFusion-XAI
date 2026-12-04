@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 REPLACEMENTS = {
     "root/'artifacts/metrics/biomarkers/cardiac_biomarker_calibration_ready'": "root/'artifacts/03_training/biomarkers/selected_gbdt_stacking/v1'",
@@ -19,7 +18,6 @@ REPLACEMENTS = {
     "root/'artifacts/metrics/calibration_selected_models'": "root/'artifacts/05_calibration_fusion/selected_models/v1'",
     "root/'checkpoints/calibration'": "root/'checkpoints/calibration/selected_models/v1'",
     "(ART/'selected_models_manifest.json')": "(ART/'manifest.json')",
-    "root/'artifacts/metrics/biomarkers/cardiac_biomarker_calibration_ready'": "root/'artifacts/03_training/biomarkers/selected_gbdt_stacking/v1'",
     "root/'checkpoints/biomarkers/calibration_ready'/f'{dataset}_{target}.joblib'": "root/'checkpoints/biomarkers'/dataset/'selected_gbdt_stacking'/'v1'/'model.joblib'",
     "root/'artifacts/metrics/ecg/cnn_bilstm_attention_calibration_ready'": "root/'artifacts/03_training/ecg/ptbxl/selected_cnn_bilstm/v1'",
     "root/'checkpoints/ecg/cnn_bilstm_attention_calibration_ready/ptbxl_cnn_bilstm_attention_calibration_ready_100hz_record_zscore.pt'": "root/'checkpoints/ecg/ptbxl/selected_cnn_bilstm/v1/model.pt'",

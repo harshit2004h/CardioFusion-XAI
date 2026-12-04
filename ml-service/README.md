@@ -25,15 +25,61 @@ The versioned API is:
 - `GET /v1/registry` for the configured disease registry
 - `POST /v1/inference` with optional `biomarkers`, `ecg`, and `echo` HTTPS URL references; set `explain: true` to request per-modality explanations
 
-Supported uploads are blood/serum PDF or JPG/JPEG/PNG, ECG DICOM/DAT/CSV/SCP/EDF,
-and echo AVI/MP4. ECG inputs are normalized to the BiLSTM model shape `(12, 1000)`.
+Supported uploads are blood/serum PDF or JPG/JPEG/PNG, ECG DICOM/DAT+HEA/CSV/EDF,
+and echo AVI/MP4/multi-frame DICOM. SCP-ECG is a binary format with no parser
+here, so it is rejected rather than misread.
 
 The 1D CNN, XResNet1D, and CNN+BiLSTM+Attention notebooks and model classes are
 retained for research training and comparative evaluation. Only
 CNN+BiLSTM+Attention is loaded by the application inference service.
 
-- Blood/serum: PDF and image text are parsed into the existing canonical extraction schema.
-- ECG: DICOM `WaveformSequence`, WFDB `.dat` with its matching `.hea`, numeric CSV/SCP, and EDF data are decoded and resampled to 100 Hz.
+- Blood/serum: report text is parsed line by line (see "Blood-report parsing and units").
+- ECG: every upload is converted to exactly the representation the model was trained on
+  (see "ECG input contract").
+
+### ECG input contract
+
+`src/preprocessing/ecg/model_input.py` reproduces
+`notebooks/02_preprocessing/02_ptbxl_ecg_preprocessing.ipynb` step for step:
+
+1. leads selected and ordered I, II, III, aVR, aVL, aVF, V1–V6 by their labels in the
+   file (WFDB `sig_name`, EDF labels, DICOM channel source, CSV header); unlabelled
+   files are assumed to be in standard order and the response says so;
+2. amplitudes converted to millivolts from the declared unit (WFDB/EDF/DICOM), or
+   inferred for unlabelled CSV;
+3. zero-phase 3rd-order Butterworth high-pass at 0.5 Hz, at the source sampling rate;
+4. `scipy.signal.resample_poly` to 100 Hz, first 10 s (shorter recordings are rejected);
+5. per-lead z-score with the PTB-XL **training-fold** mean/std from
+   `config/ecg_model_input.json`, which is bound to the checkpoint's SHA-256. Without a
+   matching file the ECG model is not served (`/v1/health` reports why).
+
+CSV sampling rate comes from a `time`/`ms` column, the optional request field
+`ecg.sampling_rate`, or a standard rate inferred from a 10-second recording;
+otherwise the file is rejected. Regenerate the contract after retraining with
+`python scripts/export_ecg_model_input.py`. On the 2,203-record PTB-XL test fold this
+path gives diagnostic macro-AUROC 0.925 and rhythm macro-AUROC 0.922 from both the
+100 Hz and 500 Hz WFDB files (identical to the reported test metrics). The earlier
+path without steps 3 and 5 gave 0.675 / 0.749.
+
+The preprocessing directory is named `100hz_record_zscore` for historical reasons;
+the checkpoint was trained with train-global z-score (notebook cell 24).
+
+### Blood-report parsing and units
+
+`src/extraction/document.py` parses each line separately, accepts units only from a
+whitelist, never splits a number, reads `BP 140/90` and `Male`/`Yes`/`No` values, and
+ignores qualified analytes such as "urine creatinine". `src/extraction/units.py`
+converts every value to the model's training unit (e.g. glucose mmol/L → mg/dL,
+creatinine µmol/L → mg/dL, platelets 10⁹/L → /µL) and checks
+plausible ranges. Values that cannot be used are returned with a reason under
+`modalities.biomarkers.details.rejected_values`; they are never guessed:
+
+- troponin without a printed unit (ng/mL vs ng/L differ 1000×);
+- high-sensitivity troponin (ng/L, pg/mL, or labelled "hs"). The Zheen label behaves
+  like a ~0.01 ng/mL (10 ng/L) conventional-assay cut-off, which is below many healthy
+  hs-troponin values, so a unit conversion would turn normal results into positives;
+- CK-MB activity in U/L (the model was trained on CK-MB mass in ng/mL);
+- any unknown unit or out-of-range value.
 - Echo: AVI, MP4 and multi-frame DICOM are run through **PanEcho** when its
   checkpoint is present (16 consecutive frames, 224x224, ImageNet-normalised,
   4 clips averaged). Otherwise the R(2+1)D baseline input shape `(3, 32, 112, 112)`
@@ -192,6 +238,13 @@ Important features include:
 
 The target is a binary heart-attack outcome.
 
+**Label circularity.** In this cohort the label is almost a lab rule: troponin
+> 0.01 ng/mL or CK-MB > 6.3 ng/mL reproduces it with 98.7% accuracy (depth-2 tree on
+the full dataset). The model's near-perfect test Brier score (0.014) therefore
+reflects that rule, not independent diagnostic skill, and the registry returns this
+limitation with every `acute_mi` result. Troponin must be supplied with its unit; the
+model was trained on ng/mL.
+
 ---
 
 ## 2. UCI Heart Failure Clinical Records
@@ -217,7 +270,15 @@ Important clinical features include:
 The `time` feature is excluded because it represents follow-up duration.
 `DEATH_EVENT` is observed over differing follow-up periods, so the binary
 classifier does not model event timing or censoring. The small UCI cohort is
-intentionally left uncalibrated by the selected-model workflow.
+intentionally left uncalibrated by the selected-model workflow. Its held-out test
+AUROC is 0.59 (95% bootstrap CI 0.40–0.80, 14 events), i.e. no demonstrated
+discrimination, so the registry marks `hf_mortality` unsupported and the score is not
+reported.
+
+The calibration report (`artifacts/05_calibration_fusion/selected_models/v1/`) gives
+test AUROC with 95% bootstrap CIs for every target. A target is Platt-calibrated only
+when its calibration-split AUROC CI excludes 0.5; this left Dressler syndrome and
+recurrent MI uncalibrated.
 
 ---
 
@@ -240,7 +301,14 @@ Important:
 This dataset contains patients who already experienced myocardial infarction.
 
 Its complication labels must not be interpreted as general-population
-diagnosis labels. This dataset currently has no inference adapter in the API,
+diagnosis labels.
+
+The prediction time is the end of hospital day 1. Every outcome column is excluded
+from the predictors (an earlier `otec_lanc` misspelling had let the pulmonary-edema
+outcome `OTEK_LANC` leak in as a feature), and day-2/day-3 variables (`R_AB_2_n`,
+`R_AB_3_n`, `NA_R_2_n`, `NA_R_3_n`, `NOT_NA_2_n`, `NOT_NA_3_n`) are excluded as
+post-prediction-time information. The selected MI models were retrained under
+these rules. This dataset currently has no inference adapter in the API,
 so these outcomes are returned as unsupported by the service.
 
 ---
@@ -270,9 +338,12 @@ Used for ECG-label research signals such as:
 - ST/T abnormalities
 - Atrial fibrillation
 - Bradyarrhythmia
-- AV block
-- LBBB / RBBB
-- Other conduction abnormalities
+- Conduction disturbance (CD superclass)
+
+The deployed model predicts the five diagnostic superclasses (NORM, MI, STTC, CD,
+HYP) and nine rhythm labels. It has no output for specific AV-block, bundle-branch
+or fascicular-block labels, so those registry entries are marked unsupported and the
+CD superclass is reported instead.
 
 PTB-XL contains 12-lead ECG recordings with diagnostic and rhythm annotations.
 
@@ -290,7 +361,14 @@ heart-failure syndrome is required.
 
 The fusion registry consumes EF only. When a matching split-conformal artifact
 exists, the service also reports an EF interval with nominal marginal coverage
-under exchangeability; it is not patient-specific uncertainty.
+under exchangeability; it is not patient-specific uncertainty. The interval is
+fitted on residuals of the *served* predictor (PanEcho averaged over
+`PANECHO_NUM_CLIPS` clips, recorded in the artifact) using
+`scripts/export_panecho_predictions.py`; if the served clip count differs, the
+interval is withheld.
+
+Only 1,530 of the 10,030 EchoNet-Dynamic videos are available locally, so the
+selected PanEcho model was evaluated on 182 test videos and calibrated on 204.
 
 ---
 
@@ -466,9 +544,12 @@ clinical action threshold.
 
 # Explainable AI
 
-The optional `explain: true` request flag runs same-source SHAP for a selected
+The `explain: true` request flag runs same-source SHAP for a selected
 biomarker model, Integrated Gradients for the top ECG outputs, and temporal
-occlusion for EF. Explanations are model sensitivity summaries, not causal or
+occlusion for EF. The Express server sends it on every assessment (disable with
+`ML_EXPLAIN=false`) and the client shows the results under "What drove each model".
+ECG attributions are computed in the model's z-scored input space, so the zero
+baseline is each lead at its PTB-XL training mean. Explanations are model sensitivity summaries, not causal or
 clinical localization evidence. There is no trained paired-data fusion model,
 so the service does not produce a fusion-level attribution.
 

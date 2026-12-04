@@ -11,14 +11,13 @@ Important:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Optional
 
 import torch
 from torch import Tensor, nn
 
 
 class MaskedBCEWithLogitsLoss(nn.Module):
-    def __init__(self, pos_weight: Optional[Tensor] = None, reduction: str = "mean"):
+    def __init__(self, pos_weight: Tensor | None = None, reduction: str = "mean"):
         super().__init__()
         if reduction not in {"mean", "sum"}:
             raise ValueError("reduction must be 'mean' or 'sum'")
@@ -28,7 +27,7 @@ class MaskedBCEWithLogitsLoss(nn.Module):
             self.pos_weight = None
         self.reduction = reduction
 
-    def forward(self, logits: Tensor, targets: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def forward(self, logits: Tensor, targets: Tensor, mask: Tensor | None = None) -> Tensor:
         logits = logits.float()
         targets = targets.float()
         loss = nn.functional.binary_cross_entropy_with_logits(
@@ -48,14 +47,14 @@ class MaskedBCEWithLogitsLoss(nn.Module):
 
 
 class MaskedCrossEntropyLoss(nn.Module):
-    def __init__(self, class_weight: Optional[Tensor] = None):
+    def __init__(self, class_weight: Tensor | None = None):
         super().__init__()
         if class_weight is not None:
             self.register_buffer("class_weight", class_weight.float())
         else:
             self.class_weight = None
 
-    def forward(self, logits: Tensor, targets: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def forward(self, logits: Tensor, targets: Tensor, mask: Tensor | None = None) -> Tensor:
         logits = logits.float()
         targets = targets.long()
         loss = nn.functional.cross_entropy(
@@ -76,9 +75,9 @@ class FocalLoss(nn.Module):
 
     def __init__(
         self,
-        alpha: Optional[float] = None,
+        alpha: float | None = None,
         gamma: float = 2.0,
-        pos_weight: Optional[Tensor] = None,
+        pos_weight: Tensor | None = None,
     ):
         super().__init__()
         if gamma < 0:
@@ -90,7 +89,7 @@ class FocalLoss(nn.Module):
         else:
             self.pos_weight = None
 
-    def forward(self, logits: Tensor, targets: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def forward(self, logits: Tensor, targets: Tensor, mask: Tensor | None = None) -> Tensor:
         logits = logits.float()
         targets = targets.float()
         bce = nn.functional.binary_cross_entropy_with_logits(
@@ -124,7 +123,7 @@ class MultiTaskLoss(nn.Module):
         masks = {"task_a": Tensor, "task_b": Tensor, ...}
     """
 
-    def __init__(self, task_losses: Mapping[str, nn.Module], weights: Optional[Mapping[str, float]] = None):
+    def __init__(self, task_losses: Mapping[str, nn.Module], weights: Mapping[str, float] | None = None):
         super().__init__()
         self.task_losses = nn.ModuleDict(dict(task_losses))
         self.weights = dict(weights or {name: 1.0 for name in task_losses})
@@ -133,7 +132,7 @@ class MultiTaskLoss(nn.Module):
         self,
         logits: Mapping[str, Tensor],
         targets: Mapping[str, Tensor],
-        masks: Optional[Mapping[str, Tensor]] = None,
+        masks: Mapping[str, Tensor] | None = None,
     ) -> tuple[Tensor, dict[str, Tensor]]:
         masks = masks or {}
         total = None

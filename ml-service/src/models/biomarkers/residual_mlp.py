@@ -1,9 +1,7 @@
 import torch
 import torch.nn as nn
 
-from .multitask_heads import (
-    BiomarkerMultiTaskHeads
-)
+from .multitask_heads import BiomarkerMultiTaskHeads
 
 
 class ResidualBlock(nn.Module):

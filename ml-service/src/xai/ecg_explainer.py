@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+LEAD_NAMES = ("I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6")
+
 
 def integrated_gradients_ecg(
     model: torch.nn.Module,
@@ -59,7 +61,11 @@ def integrated_gradients_ecg(
             "target_index": int(target_index),
             "baseline": "zero_waveform",
             "steps": int(steps),
-            "lead_importance": {f"lead_{index + 1}": float(value) for index, value in enumerate(lead_importance)},
+            "lead_importance": {
+                (LEAD_NAMES[index] if len(lead_importance) == len(LEAD_NAMES) else f"lead_{index + 1}"): float(value)
+                for index, value in enumerate(lead_importance)
+            },
+            "baseline_note": "Zero in the model's z-scored input space, i.e. each lead at its training mean.",
             "temporal_importance": time_importance.astype(float).tolist(),
             "attribution_shape": list(attribution_np.shape),
             "warning": "Attributions indicate model sensitivity relative to the chosen baseline; they are not clinical localization or causal evidence.",

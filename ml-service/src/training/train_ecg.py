@@ -41,21 +41,17 @@ from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn as nn
-
 
 # Existing project training components.
 from .losses import (
     MaskedBCEWithLogitsLoss,
     MultiTaskLoss,
 )
-
 from .trainer import (
     EarlyStopping,
     Trainer,
     seed_everything,
 )
-
 
 # ============================================================
 # Factory loader

@@ -23,7 +23,7 @@ class BiomarkerScaler:
         self.columns_: list[str] = []
         self._fitted = False
 
-    def fit(self, df: pd.DataFrame) -> "BiomarkerScaler":
+    def fit(self, df: pd.DataFrame) -> BiomarkerScaler:
         if df.empty:
             raise ValueError("Cannot fit scaler on an empty DataFrame.")
 

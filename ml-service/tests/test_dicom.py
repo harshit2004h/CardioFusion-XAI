@@ -22,8 +22,6 @@ def _dataset(path: Path, sop_class=SecondaryCaptureImageStorage) -> FileDataset:
     meta.MediaStorageSOPInstanceUID = generate_uid()
     meta.TransferSyntaxUID = ExplicitVRLittleEndian
     dataset = FileDataset(str(path), {}, file_meta=meta, preamble=b"\0" * 128)
-    dataset.is_little_endian = True
-    dataset.is_implicit_VR = False
     return dataset
 
 

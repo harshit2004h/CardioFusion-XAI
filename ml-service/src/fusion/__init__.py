@@ -1,6 +1,6 @@
-from .modality_state import ModalityState
-from .evidence_fusion import EvidenceFusion
 from .disagreement_handler import DisagreementHandler
+from .evidence_fusion import EvidenceFusion
+from .modality_state import ModalityState
 from .staged_fusion import StagedFusionEngine
 
 __all__ = [

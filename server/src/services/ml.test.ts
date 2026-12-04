@@ -34,7 +34,9 @@ describe("ML service integration", () => {
         url: "https://res.cloudinary.com/example/record.dat",
         header_url: "https://res.cloudinary.com/example/record.hea",
       },
+      explain: config.mlExplain,
     });
+    expect(config.mlExplain).toBe(true);
     expect(options.signal).toBeInstanceOf(AbortSignal);
   });
 

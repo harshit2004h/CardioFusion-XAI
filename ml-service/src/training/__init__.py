@@ -29,7 +29,12 @@ def __getattr__(name: str):
 
         return {"Trainer": Trainer, "EarlyStopping": EarlyStopping}[name]
     if name in {"MaskedBCEWithLogitsLoss", "MaskedCrossEntropyLoss", "FocalLoss", "MultiTaskLoss"}:
-        from .losses import FocalLoss, MaskedBCEWithLogitsLoss, MaskedCrossEntropyLoss, MultiTaskLoss
+        from .losses import (
+            FocalLoss,
+            MaskedBCEWithLogitsLoss,
+            MaskedCrossEntropyLoss,
+            MultiTaskLoss,
+        )
 
         return {
             "MaskedBCEWithLogitsLoss": MaskedBCEWithLogitsLoss,

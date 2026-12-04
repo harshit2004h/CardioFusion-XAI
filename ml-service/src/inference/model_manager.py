@@ -35,6 +35,11 @@ class ModelManager:
         self.biomarker_checkpoint_path: Path | None = None
         self.ecg_diagnostic_targets: list[str] = []
         self.ecg_rhythm_targets: list[str] = []
+        # Train-only per-lead z-score statistics bound to the loaded ECG checkpoint.
+        self.ecg_input_mean: np.ndarray | None = None
+        self.ecg_input_std: np.ndarray | None = None
+        self.ecg_input_epsilon: float = 1e-8
+        self._sha_cache: dict[tuple[str, int, int], str] = {}
         self.status: dict[str, Any] = {}
         self._load()
 
@@ -58,13 +63,40 @@ class ModelManager:
                 # A broken optional checkpoint must not prevent other modalities loading.
                 self.status[name] = f"load_error: {exc}"
 
-    @staticmethod
-    def _sha256(path: Path) -> str:
+    def _sha256(self, path: Path) -> str:
+        stat = path.stat()
+        key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+        cache = self.__dict__.setdefault("_sha_cache", {})
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
         digest = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
-        return digest.hexdigest()
+        cache[key] = digest.hexdigest()
+        return cache[key]
+
+    def _load_ecg_input_contract(self, checkpoint: Path) -> bool:
+        """Load the training z-score statistics that belong to this exact ECG checkpoint."""
+        path = Path(os.getenv("ECG_MODEL_INPUT_CONFIG", str(self.project_root / "config" / "ecg_model_input.json")))
+        try:
+            contract = json.loads(path.read_text(encoding="utf-8"))
+            normalization = contract["normalization"]
+            mean = np.asarray(normalization["mean"], dtype=np.float32)
+            std = np.asarray(normalization["std"], dtype=np.float32)
+            epsilon = float(normalization.get("epsilon", 1e-8))
+        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+            self.status["ecg"] = "model_input_contract_missing"
+            return False
+        if contract.get("base_model_sha256") != self._sha256(checkpoint):
+            self.status["ecg"] = "model_input_contract_checkpoint_mismatch"
+            return False
+        if normalization.get("mode") != "train_global_zscore" or mean.shape != (12,) or std.shape != (12,)                 or not np.isfinite(mean).all() or not np.isfinite(std).all() or (std <= 0).any():
+            self.status["ecg"] = "model_input_contract_invalid"
+            return False
+        self.ecg_input_mean, self.ecg_input_std, self.ecg_input_epsilon = mean, std, epsilon
+        return True
 
     def _calibration_manifest(self) -> dict[str, Any]:
         paths = (
@@ -117,6 +149,10 @@ class ModelManager:
         if configured and path != candidates[0]:
             self.status["ecg_checkpoint_override"] = "configured path missing; loaded the selected CNN-BiLSTM fallback"
         self.ecg_checkpoint_path = path
+        if not self._load_ecg_input_contract(path):
+            # Without the training normalization the model sees out-of-distribution
+            # inputs and its probabilities are wrong, so do not serve it at all.
+            return
         from src.models.ecg.cnn_bilstm_attention import CNNBiLSTMAttention
 
         payload = torch.load(path, map_location="cpu", weights_only=False)
@@ -167,7 +203,6 @@ class ModelManager:
             )
         except (OSError, AttributeError, ImportError):
             candidates = ()
-        root = self.project_root / "checkpoints" / "echo" / "panecho"
         for candidate in ("checkpoints/echo/echonet/selected_panecho/v1/model.pt", *candidates,
                           "checkpoints/echo/panecho/panecho_echonet_finetuned.pt",
                           "checkpoints/echo/panecho.pt",
@@ -233,7 +268,14 @@ class ModelManager:
                         interval = json.loads(artifact_path.read_text(encoding="utf-8"))
                         quantile = float(interval["absolute_error_quantile"])
                         alpha = float(interval["alpha"])
-                        if np.isfinite(quantile) and quantile >= 0 and 0 < alpha < 1:
+                        # Conformal coverage holds only for the predictor whose residuals were
+                        # calibrated, so the clip count must match the served configuration.
+                        clips_match = int(interval.get("num_clips", -1)) == self.echo_num_clips
+                        if not clips_match:
+                            self.status["echo_ef_interval_reason"] = (
+                                f"calibrated for num_clips={interval.get('num_clips')}, serving num_clips={self.echo_num_clips}"
+                            )
+                        if clips_match and np.isfinite(quantile) and quantile >= 0 and 0 < alpha < 1:
                             self.echo_ef_interval = {**interval, "absolute_error_quantile": quantile}
                 except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
                     self.echo_ef_interval = None
@@ -416,14 +458,24 @@ class ModelManager:
             raise ValueError("Echo model produced an invalid EF value.")
         return {"EF": ef, "_metadata": {"model": self.echo_model_name, "ef_interval": "unavailable"}}
 
+    def ecg_model_input(self, waveform: np.ndarray) -> np.ndarray:
+        """Filtered 100 Hz millivolt waveform -> z-scored array exactly as seen in training."""
+        from src.preprocessing.ecg.model_input import apply_training_zscore
+
+        if self.ecg_input_mean is None or self.ecg_input_std is None:
+            raise RuntimeError("ECG training normalization statistics are unavailable.")
+        waveform = np.asarray(waveform, dtype=np.float32)
+        if waveform.shape != (12, 1000):
+            raise ValueError(f"ECG model requires (12, 1000), got {waveform.shape}.")
+        return apply_training_zscore(waveform, self.ecg_input_mean, self.ecg_input_std, self.ecg_input_epsilon)
+
     def predict_ecg(self, waveform: np.ndarray) -> dict[str, Any]:
         if self.ecg_model is None:
             raise RuntimeError("ECG model is unavailable.")
         import torch
 
-        if waveform.shape != (12, 1000):
-            raise ValueError(f"ECG model requires (12, 1000), got {waveform.shape}.")
-        tensor = torch.from_numpy(waveform).unsqueeze(0).float().to(self.device)
+        model_input = self.ecg_model_input(waveform)
+        tensor = torch.from_numpy(model_input).unsqueeze(0).float().to(self.device)
         with torch.inference_mode():
             output = self.ecg_model(tensor)
             diagnostic = torch.sigmoid(output["diagnostic"])[0].cpu().numpy()

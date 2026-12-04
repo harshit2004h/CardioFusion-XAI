@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from src.extraction.schemas import DocumentExtraction
+from src.extraction.schemas import DocumentExtraction, ExtractedTest
+from src.extraction.units import to_training_unit
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,8 @@ class BiomarkerInput:
     feature_names: tuple[str, ...]
     task: str
     missing_features: tuple[str, ...]
+    # Feature -> why an extracted value for it could not be used (unit, range, ...).
+    rejected_features: dict[str, str] = field(default_factory=dict)
 
 
 SOURCE_SCHEMAS: dict[str, tuple[tuple[str, ...], str, str]] = {
@@ -34,18 +37,50 @@ SOURCE_SCHEMAS: dict[str, tuple[tuple[str, ...], str, str]] = {
     ),
 }
 
+# Same measured quantity, named differently by the source datasets (all coded
+# identically: sex 1 = male; glucose mg/dL; smoking / hypertension 0/1).
+SYNONYMS: tuple[tuple[str, ...], ...] = (
+    ("gender", "sex"),
+    ("blood_glucose", "glucose"),
+    ("smoking", "current_smoker"),
+    ("high_blood_pressure", "prevalent_hypertension"),
+)
+
+
+def _normalised(test: ExtractedTest) -> tuple[float | None, str | None]:
+    """Value in the training unit, or (None, reason). Converts tests built outside the parser too."""
+    if test.unit_status is None and test.value is not None:
+        result = to_training_unit(str(test.canonical_candidate), float(test.value), test.unit)
+        return result.value, result.reason
+    return test.normalized_value, test.rejection_reason
+
 
 def select_biomarker_input(extraction: DocumentExtraction) -> BiomarkerInput | None:
     values: dict[str, float] = {}
+    rejected: dict[str, str] = {}
     for test in extraction.tests:
-        if test.canonical_candidate and test.value is not None:
-            values[test.canonical_candidate] = float(test.value)
+        if not test.canonical_candidate or test.value is None:
+            continue
+        value, reason = _normalised(test)
+        if value is None:
+            rejected.setdefault(test.canonical_candidate, reason or "value could not be used")
+        elif test.canonical_candidate not in values:  # first usable occurrence wins
+            values[test.canonical_candidate] = float(value)
+    for group in SYNONYMS:
+        known = next((values[name] for name in group if name in values), None)
+        if known is not None:
+            for name in group:
+                values.setdefault(name, known)
+                rejected.pop(name, None)
     candidates: list[tuple[int, str, tuple[str, ...], str, str]] = []
     for source, (features, task, calibration_task) in SOURCE_SCHEMAS.items():
         present = sum(feature in values for feature in features)
         candidates.append((present, source, features, task, calibration_task))
     present, source, features, task, _ = max(candidates, key=lambda item: item[0])
     missing = tuple(feature for feature in features if feature not in values)
+    relevant_rejections = {feature: rejected[feature] for feature in features if feature in rejected and feature not in values}
     if present < len(features):
-        return BiomarkerInput(source, np.empty((0,), dtype=np.float32), features, task, missing)
-    return BiomarkerInput(source, np.asarray([values[feature] for feature in features], dtype=np.float32), features, task, ())
+        return BiomarkerInput(source, np.empty((0,), dtype=np.float32), features, task, missing, relevant_rejections)
+    return BiomarkerInput(
+        source, np.asarray([values[feature] for feature in features], dtype=np.float32), features, task, (), {}
+    )

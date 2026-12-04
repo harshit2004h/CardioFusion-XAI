@@ -1,9 +1,8 @@
 from pathlib import Path
 
-from src.fusion.registry_loader import load_disease_registry
 from src.fusion.evidence_fusion import EvidenceFusion
+from src.fusion.registry_loader import load_disease_registry
 from src.fusion.staged_fusion import StagedFusionEngine
-
 
 REGISTRY = Path(__file__).parents[1] / "config" / "disease_registry.yaml"
 
@@ -126,8 +125,13 @@ def test_ef_threshold_flag_is_indeterminate_when_interval_crosses_cutoff():
 
 
 def test_grouped_labels_are_not_combined_into_a_probability():
-    result = engine().evaluate_disease(
-        "lbbb_rbbb",
+    grouped = StagedFusionEngine({"bbb": {
+        "status": "research_only", "primary_modality": "ecg",
+        "primary_output_group": ["CLBBB", "ILBBB", "CRBBB", "IRBBB"],
+        "threshold": {"positive_probability": 0.5},
+    }})
+    result = grouped.evaluate_disease(
+        "bbb",
         {"ecg": {"CLBBB": 0.8, "ILBBB": 0.1, "CRBBB": 0.2, "IRBBB": 0.3,
                  "_metadata": {"targets": {name: {"calibrated": True} for name in ("CLBBB", "ILBBB", "CRBBB", "IRBBB")}}}},
     )
@@ -166,7 +170,22 @@ def test_unsupported_disease_returns_null_risk():
 
 
 def test_processed_modality_without_output_is_not_told_to_upload_again():
-    result = engine().evaluate_disease("av_block", {"ecg": {"CD": 0.66}})
+    registry = {"avb": {"status": "research_only", "primary_modality": "ecg", "primary_output_group": ["1AVB"]}}
+    result = StagedFusionEngine(registry).evaluate_disease("avb", {"ecg": {"CD": 0.66}})
     assert result["status"] == "output_not_modeled"
     assert result["recommendations"] == []
     assert result["primary_modality"] == "ecg"
+
+
+def test_conduction_labels_without_model_output_are_unsupported_and_cd_is_reported():
+    for disease in ("av_block", "lbbb_rbbb", "other_conduction_abnormalities"):
+        assert engine().evaluate_disease(disease, {"ecg": {"CD": 0.7}})["status"] == "unsupported"
+    result = engine().evaluate_disease(
+        "conduction_disturbance", {"ecg": {"CD": 0.7, "_metadata": {"targets": {"CD": {"calibrated": True}}}}}
+    )
+    assert result["risk"] == 0.7
+
+
+def test_registry_limitations_are_returned_with_results():
+    result = engine().evaluate_disease("acute_mi", {})
+    assert any("98.7%" in item for item in result["limitations"])
