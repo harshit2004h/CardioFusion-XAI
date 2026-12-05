@@ -1,818 +1,311 @@
-# Cardio Fusion XAI — ML Service
+# CardioFusion-XAI ML service
 
-## Notebook workflows
+PyTorch and FastAPI service of [CardioFusion-XAI](../README.md) for cardiovascular research signals from three modalities: blood/clinical data, 12-lead ECG and echocardiography.
 
-The notebook-first research workflow and execution order are documented in
-[`NOTEBOOK_WORKFLOW_INDEX.md`](NOTEBOOK_WORKFLOW_INDEX.md). It includes separate
-comparative experiments and calibration-ready notebooks for the selected
-biomarker, CNN-BiLSTM, and PanEcho models. Existing experiment notebooks are
-preserved; new variants write to their own output paths.
+> This is a research implementation, **not a clinical diagnostic device**.
 
-## Run the FastAPI service
+## Contents
 
-From this directory, install the project dependencies into the project
-environment, place credentials in `.env`, and start the service on port 3002:
+- [Quick start](#quick-start)
+- [API](#api)
+- [Pipeline](#pipeline)
+- [Input handling](#input-handling)
+- [Datasets](#datasets)
+- [Models](#models)
+- [Calibration and confidence](#calibration-and-confidence)
+- [Fusion](#fusion)
+- [Disease registry](#disease-registry)
+- [Explainability](#explainability)
+- [Training and evaluation](#training-and-evaluation)
+- [Testing](#testing)
+- [Limitations](#limitations)
+
+Related: [folder structure](folder_structure.txt) · [notebook workflow](NOTEBOOK_WORKFLOW_INDEX.md)
+
+## Quick start
+
+Requires Python 3.10 – 3.13. CUDA is used when a suitable PyTorch build is installed.
 
 ```powershell
-python -m pip install -e .
+cd ml-service
+python -m venv .venv-cardio
+.\.venv-cardio\Scripts\Activate.ps1        # Linux/macOS: source .venv-cardio/bin/activate
+python -m pip install -e ".[dev]"          # with Jupyter: ".[dev,notebooks]"
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 python -m api.main
 ```
 
-The versioned API is:
+The service listens on `http://localhost:3002`. Configuration is described in [.env.example](.env.example). Reading image blood reports also needs the Tesseract OCR program.
 
-- `GET /health` for the legacy liveness check
-- `GET /v1/health` for device and loaded-artifact status
-- `GET /v1/registry` for the configured disease registry
-- `POST /v1/inference` with optional `biomarkers`, `ecg`, and `echo` HTTPS URL references; set `explain: true` to request per-modality explanations
+### Checkpoints and data
 
-Supported uploads are blood/serum PDF or JPG/JPEG/PNG, ECG DICOM/DAT+HEA/CSV/EDF,
-and echo AVI/MP4/multi-frame DICOM. SCP-ECG is a binary format with no parser
-here, so it is rejected rather than misread.
+Model weights and datasets are not stored in Git. The service reads:
 
-The 1D CNN, XResNet1D, and CNN+BiLSTM+Attention notebooks and model classes are
-retained for research training and comparative evaluation. Only
-CNN+BiLSTM+Attention is loaded by the application inference service.
-
-- Blood/serum: report text is parsed line by line (see "Blood-report parsing and units").
-- ECG: every upload is converted to exactly the representation the model was trained on
-  (see "ECG input contract").
-
-### ECG input contract
-
-`src/preprocessing/ecg/model_input.py` reproduces
-`notebooks/02_preprocessing/02_ptbxl_ecg_preprocessing.ipynb` step for step:
-
-1. leads selected and ordered I, II, III, aVR, aVL, aVF, V1–V6 by their labels in the
-   file (WFDB `sig_name`, EDF labels, DICOM channel source, CSV header); unlabelled
-   files are assumed to be in standard order and the response says so;
-2. amplitudes converted to millivolts from the declared unit (WFDB/EDF/DICOM), or
-   inferred for unlabelled CSV;
-3. zero-phase 3rd-order Butterworth high-pass at 0.5 Hz, at the source sampling rate;
-4. `scipy.signal.resample_poly` to 100 Hz, first 10 s (shorter recordings are rejected);
-5. per-lead z-score with the PTB-XL **training-fold** mean/std from
-   `config/ecg_model_input.json`, which is bound to the checkpoint's SHA-256. Without a
-   matching file the ECG model is not served (`/v1/health` reports why).
-
-CSV sampling rate comes from a `time`/`ms` column, the optional request field
-`ecg.sampling_rate`, or a standard rate inferred from a 10-second recording;
-otherwise the file is rejected. Regenerate the contract after retraining with
-`python scripts/export_ecg_model_input.py`. On the 2,203-record PTB-XL test fold this
-path gives diagnostic macro-AUROC 0.925 and rhythm macro-AUROC 0.922 from both the
-100 Hz and 500 Hz WFDB files (identical to the reported test metrics). The earlier
-path without steps 3 and 5 gave 0.675 / 0.749.
-
-The preprocessing directory is named `100hz_record_zscore` for historical reasons;
-the checkpoint was trained with train-global z-score (notebook cell 24).
-
-### Blood-report parsing and units
-
-`src/extraction/document.py` parses each line separately, accepts units only from a
-whitelist, never splits a number, reads `BP 140/90` and `Male`/`Yes`/`No` values, and
-ignores qualified analytes such as "urine creatinine". `src/extraction/units.py`
-converts every value to the model's training unit (e.g. glucose mmol/L → mg/dL,
-creatinine µmol/L → mg/dL, platelets 10⁹/L → /µL) and checks
-plausible ranges. Values that cannot be used are returned with a reason under
-`modalities.biomarkers.details.rejected_values`; they are never guessed:
-
-- troponin without a printed unit (ng/mL vs ng/L differ 1000×);
-- high-sensitivity troponin (ng/L, pg/mL, or labelled "hs"). The Zheen label behaves
-  like a ~0.01 ng/mL (10 ng/L) conventional-assay cut-off, which is below many healthy
-  hs-troponin values, so a unit conversion would turn normal results into positives;
-- CK-MB activity in U/L (the model was trained on CK-MB mass in ng/mL);
-- any unknown unit or out-of-range value.
-- Echo: AVI, MP4 and multi-frame DICOM are run through **PanEcho** when its
-  checkpoint is present (16 consecutive frames, 224x224, ImageNet-normalised,
-  4 clips averaged). Otherwise the R(2+1)D baseline input shape `(3, 32, 112, 112)`
-  is used. See "Echo expert: PanEcho" below.
-
-A DICOM file must contain usable modality data. ECG text without waveform data
-is rejected because the BiLSTM model requires a 12-lead signal.
-
-The service streams Cloudinary assets into request-local temporary files,
-validates their content signatures, and removes them after processing. ECG text
-is never treated as a waveform. Echo uses OpenCV and the checked-in
-R(2+1)D-18 checkpoint when available. Biomarker reports are mapped to the
-configured Zheen, UCI-HF, or Framingham feature order when every required field
-is present. Incomplete reports return `partial_extraction` with missing fields;
-the service never fills a clinical value with zero or an LLM guess. The
-113-feature MI-Complications source is not reconstructed from ordinary reports.
-
-Pinecone is an optional explanation/context layer. It can enrich reports when
-`PINECONE_API_KEY`, `PINECONE_INDEX`, and `PINECONE_NAMESPACE` are configured,
-but it never contributes to numerical disease probabilities.
-
-Gemini recommendations are generated inside the ML service after model
-outputs, calibration, and registry fusion. The service returns them under
-`gemini_recommendations` with `source` set to `gemini` or `local_fallback`.
-Gemini receives only whitelisted disease result fields: disease name, model
-risk, confidence, status, primary modality, and detected modalities. It does
-not receive raw reports, OCR text, ECG waveforms, Echo frames, or patient
-identifiers. It cannot modify probabilities or create disease results.
-
-## Echo expert: PanEcho
-
-PanEcho (Holste et al., JAMA 2025) is a pretrained multi-task echo video model
-(ConvNeXt-Tiny frame encoder + temporal Transformer, 40 task heads).
-
-```bash
-# 1. put the weights in place (accepts panecho.pt or panecho.pt.zip)
-python scripts/prepare_panecho_checkpoint.py --source /path/to/panecho.pt.zip
-
-# 2. zero-shot EchoNet-Dynamic evaluation of the PanEcho EF head
-python -m src.evaluation.evaluate_echo_panecho --data-root data/raw/echo/echonet --tag zero_shot
-
-# 3. optional: fine-tune on EchoNet-Dynamic (GPU recommended)
-python -m src.training.train_echo_panecho --data-root data/raw/echo/echonet
-
-# 4. start the API; /v1/health shows "echo": "loaded_panecho_pretrained" or "loaded_panecho_finetuned"
-python -m api.main
+```text
+checkpoints/biomarkers/<dataset>/<target>/selected_gbdt_stacking/v1/model.joblib
+checkpoints/ecg/ptbxl/selected_cnn_bilstm/v1/model.pt
+checkpoints/echo/echonet/selected_panecho/v1/model.pt
+checkpoints/calibration/selected_models/v1/manifest.json
 ```
 
-Select the backend with `ECHO_MODEL_BACKEND=auto|panecho|r2plus1d` (default `auto`).
-Only PanEcho's EF output enters the disease registry; the other heads are
-returned under `extraction.echo.panecho_auxiliary` as non-validated research
-outputs. PanEcho weights are licensed CC BY-NC-SA 4.0 (non-commercial).
+`GET /v1/health` reports which models actually loaded.
 
----
+Check for a GPU:
 
-PyTorch-based machine learning service for multimodal cardiovascular disease
-detection and risk assessment using three complementary modalities:
-
-- Blood / serum / clinical data
-- 12-lead ECG
-- Echocardiography
-
-The system is designed as a progressive multimodal pipeline:
-
-    Blood → ECG → Echo
-
-The user can begin with one modality and progressively upload additional
-evidence. The system updates the disease-specific assessment as additional
-modalities become available.
-
----
-
-## Project Scope
-
-The ML service uses exactly six datasets:
-
-### Blood / Clinical
-
-1. Zheen Heart Attack Dataset
-2. UCI Heart Failure Clinical Records
-3. Myocardial Infarction Complications Dataset
-4. Framingham Heart Study Dataset
-
-### ECG
-
-5. PTB-XL
-
-### Echocardiography
-
-6. EchoNet-Dynamic
-
-No CCTA is used.
-
-The Hugging Face heart-failure-prediction dataset is not part of the final
-system.
-
----
-
-## Important Architectural Constraint
-
-The six datasets do not contain paired multimodal patients.
-
-In other words, there is no training record containing:
-
-    Blood + ECG + Echo
-
-for the same patient across the complete dataset collection.
-
-Therefore, this project does NOT use a falsely constructed end-to-end
-trimodal neural network.
-
-Instead, the architecture is:
-
-    Blood/Clinical Expert
-            |
-            v
-       ECG Expert
-            |
-            v
-       Echo Expert
-            |
-            v
-       Calibration
-            |
-            v
-    Disease Orchestrator
-            |
-            v
-     Decision-Level Fusion
-
-Each modality has its own independently trained model. Because the cohorts are
-not patient-linked, the service preserves the primary calibrated estimate and
-reports other modalities as supporting evidence. It does not learn or claim a
-patient-level multimodal probability.
-
----
-
-# Dataset Groups
-
-## 1. Zheen Heart Attack Dataset
-
-Research endpoint:
-
-- The dataset's binary heart-attack label, not a clinically validated acute-MI diagnosis.
-
-Important features include:
-
-- Age
-- Gender
-- Heart rate
-- Systolic blood pressure
-- Diastolic blood pressure
-- Blood glucose
-- CK-MB
-- Troponin
-
-The target is a binary heart-attack outcome.
-
-**Label circularity.** In this cohort the label is almost a lab rule: troponin
-> 0.01 ng/mL or CK-MB > 6.3 ng/mL reproduces it with 98.7% accuracy (depth-2 tree on
-the full dataset). The model's near-perfect test Brier score (0.014) therefore
-reflects that rule, not independent diagnostic skill, and the registry returns this
-limitation with every `acute_mi` result. Troponin must be supplied with its unit; the
-model was trained on ng/mL.
-
----
-
-## 2. UCI Heart Failure Clinical Records
-
-Research endpoint:
-
-- Death-event classification in this diagnosed-heart-failure cohort. This is not a general-population or fixed-horizon mortality-risk model.
-
-Important clinical features include:
-
-- Age
-- Anaemia
-- Creatinine phosphokinase
-- Diabetes
-- Ejection fraction
-- High blood pressure
-- Platelets
-- Serum creatinine
-- Serum sodium
-- Sex
-- Smoking
-
-The `time` feature is excluded because it represents follow-up duration.
-`DEATH_EVENT` is observed over differing follow-up periods, so the binary
-classifier does not model event timing or censoring. The small UCI cohort is
-intentionally left uncalibrated by the selected-model workflow. Its held-out test
-AUROC is 0.59 (95% bootstrap CI 0.40–0.80, 14 events), i.e. no demonstrated
-discrimination, so the registry marks `hf_mortality` unsupported and the score is not
-reported.
-
-The calibration report (`artifacts/05_calibration_fusion/selected_models/v1/`) gives
-test AUROC with 95% bootstrap CIs for every target. A target is Platt-calibrated only
-when its calibration-split AUROC CI excludes 0.5; this left Dressler syndrome and
-recurrent MI uncalibrated.
-
----
-
-## 3. Myocardial Infarction Complications
-
-Used in offline research experiments for post-MI complications and outcomes including:
-
-- Cardiogenic shock
-- Acute LV failure / pulmonary edema
-- Recurrent MI
-- Post-MI arrhythmias
-- Post-MI mortality
-- Myocardial rupture
-- Dressler syndrome
-- Chronic heart failure
-- Post-infarction angina
-
-Important:
-
-This dataset contains patients who already experienced myocardial infarction.
-
-Its complication labels must not be interpreted as general-population
-diagnosis labels.
-
-The prediction time is the end of hospital day 1. Every outcome column is excluded
-from the predictors (an earlier `otec_lanc` misspelling had let the pulmonary-edema
-outcome `OTEK_LANC` leak in as a feature), and day-2/day-3 variables (`R_AB_2_n`,
-`R_AB_3_n`, `NA_R_2_n`, `NA_R_3_n`, `NOT_NA_2_n`, `NOT_NA_3_n`) are excluded as
-post-prediction-time information. The selected MI models were retrained under
-these rules. This dataset currently has no inference adapter in the API,
-so these outcomes are returned as unsupported by the service.
-
----
-
-## 4. Framingham Heart Study Dataset
-
-Used for:
-
-- 10-year CHD risk
-
-Target:
-
-    TenYearCHD
-
-This is a fixed-horizon risk prediction endpoint, not a direct acute disease diagnosis.
-
-The system must preserve the documented limitations of this dataset and must
-not display artificially high-confidence predictions.
-
----
-
-## 5. PTB-XL
-
-Used for ECG-label research signals such as:
-
-- MI superclass ECG evidence (not a direct acute-MI diagnosis)
-- ST/T abnormalities
-- Atrial fibrillation
-- Bradyarrhythmia
-- Conduction disturbance (CD superclass)
-
-The deployed model predicts the five diagnostic superclasses (NORM, MI, STTC, CD,
-HYP) and nine rhythm labels. It has no output for specific AV-block, bundle-branch
-or fascicular-block labels, so those registry entries are marked unsupported and the
-CD superclass is reported instead.
-
-PTB-XL contains 12-lead ECG recordings with diagnostic and rhythm annotations.
-
-The ECG branch is multi-label because one ECG can have multiple annotations.
-These annotations are not all clinical disease diagnoses.
-
----
-
-## 6. EchoNet-Dynamic
-
-Used for continuous ejection-fraction (EF) estimation. EF threshold outputs
-are labeled as measurement flags only; EF alone does not establish
-cardiomyopathy or heart failure. HFrEF is marked unsupported because a clinical
-heart-failure syndrome is required.
-
-The fusion registry consumes EF only. When a matching split-conformal artifact
-exists, the service also reports an EF interval with nominal marginal coverage
-under exchangeability; it is not patient-specific uncertainty. The interval is
-fitted on residuals of the *served* predictor (PanEcho averaged over
-`PANECHO_NUM_CLIPS` clips, recorded in the artifact) using
-`scripts/export_panecho_predictions.py`; if the served clip count differs, the
-interval is withheld.
-
-Only 1,530 of the 10,030 EchoNet-Dynamic videos are available locally, so the
-selected PanEcho model was evaluated on 182 test videos and calibrated on 204.
-
----
-
-# Model Architecture
-
-## Blood / Clinical Model
-
-The calibration-ready workflow selects a separate estimator for each source
-and binary target. The service loads a matching source-specific joblib expert
-when present, then uses the existing FT-Transformer only as a fallback. The
-runtime adapter supports Zheen, UCI heart-failure records, and Framingham. The
-MI-Complications cohort remains offline-only until an inference schema and
-adapter are implemented.
-
----
-
-## ECG Model
-
-Runtime architecture:
-
-    CNN + BiLSTM + Attention
-
-Input:
-
-    12-lead ECG waveform
-
-Output:
-
-    Multi-label disease/rhythm predictions
-
-The ECG model must use sigmoid/BCE-style multi-label classification rather than
-softmax because multiple findings can coexist on a single ECG.
-
----
-
-## Echo Model
-
-Runtime preference:
-
-    Fine-tuned PanEcho when its checkpoint exists; otherwise the R(2+1)D baseline
-
-Input:
-
-    Echocardiography video clip
-
-Output:
-
-    Continuous LVEF percentage
-
-The fusion registry consumes EF only. Other PanEcho heads remain report-only.
-
----
-
-# Progressive Inference
-
-The user does not need to upload all modalities simultaneously.
-
-## Stage 1 — Blood
-
-Example:
-
-    Blood uploaded
-         ↓
-    BiomarkerNet
-         ↓
-    A calibrated estimate only when a matching calibration artifact is loaded
-         ↓
-    Display blood-supported findings
-         ↓
-    Recommend ECG where ECG is required/confirmatory
-
----
-
-## Stage 2 — Blood + ECG
-
-Example:
-
-    Blood
-       ↓
-    Acute MI probability
-       +
-    ECG evidence
-       ↓
-    Disease orchestrator
-       ↓
-    Primary estimate plus separately displayed ECG evidence
-
-ECG-only conditions such as atrial fibrillation or conduction abnormalities
-can also become available at this stage.
-
----
-
-## Stage 3 — Blood + ECG + Echo
-
-Echo provides:
-
-    LVEF
-    Optional marginal EF interval
-
-The engine reports EF and configured threshold flags. It does not infer HFrEF
-or another clinical diagnosis from EF alone.
-
----
-
-# Fusion Strategy
-
-This project uses decision-level evidence fusion.
-
-It does NOT blindly calculate:
-
-    0.33 × Blood + 0.33 × ECG + 0.33 × Echo
-
-and it does not invent a combined probability when no paired multimodal
-training data exists.
-
-Instead:
-
-1. Each modality produces its own model output.
-2. A matching holdout calibrator is applied when available; otherwise the output remains a model score.
-3. The disease registry determines which modality is primary.
-4. Confirmatory decisions are compared only when both outputs have matching calibration artifacts.
-5. Agreement never increases confidence, which remains LOW because patient-level uncertainty is not estimated.
-6. If the primary score is uncalibrated or its provenance is unknown, the service returns a model score and no patient-risk percentage.
-7. Missing modalities can produce recommendations.
-
-Example:
-
-    Blood:
-        Zheen heart-attack cohort label = 91%
-
-    ECG:
-        Supporting MI evidence = YES
-
-    Final:
-        Primary calibrated Zheen cohort-label probability: 91% (only if matching calibration exists)
-        Confidence: LOW
-        Supporting signal: PTB-XL MI superclass label (reported separately)
-        No cross-modal agreement or combined probability is claimed.
-
-An uncalibrated primary output is returned as a model score, not a patient-risk
-percentage. The active registry treats PTB-XL MI as a separate ECG label signal
-because it is not the same endpoint as the Zheen heart-attack label.
-The Zheen endpoint and all other active registry endpoints are marked
-`research_only`. A matching calibration artifact describes calibration to that
-cohort label; it does not by itself establish clinical validity or performance
-in a different hospital or patient population.
-
----
-
-# Probability and Confidence
-
-A neural network sigmoid output is not automatically a calibrated real-world
-probability.
-
-Therefore the project contains a calibration layer.
-
-The selected-model notebook fits Platt scaling from reserved calibration
-predictions and reports Brier score, log loss, ECE, and test-set bootstrap
-intervals. Artifacts are accepted only when their SHA-256 matches the exact
-model checkpoint. Under-supported targets remain uncalibrated, and the small
-UCI cohort is always left uncalibrated.
-
-Calibration models are stored under:
-
-    checkpoints/calibration/
-
-Calibration is not the same as patient-level confidence. The service does not
-estimate patient-specific uncertainty, so confidence stays LOW and cross-modal
-agreement cannot raise it. A 0.5 threshold is a configured decision rule, not a
-clinical action threshold.
-
----
-
-# Explainable AI
-
-The `explain: true` request flag runs same-source SHAP for a selected
-biomarker model, Integrated Gradients for the top ECG outputs, and temporal
-occlusion for EF. The Express server sends it on every assessment (disable with
-`ML_EXPLAIN=false`) and the client shows the results under "What drove each model".
-ECG attributions are computed in the model's z-scored input space, so the zero
-baseline is each lead at its PTB-XL training mean. Explanations are model sensitivity summaries, not causal or
-clinical localization evidence. There is no trained paired-data fusion model,
-so the service does not produce a fusion-level attribution.
-
-## Blood / Clinical
-
-Uses:
-
-- SHAP
-- Feature importance
-
-Example explanation:
-
-    Troponin      → strong contribution
-    CK-MB         → strong contribution
-    Blood glucose → moderate contribution
-
----
-
-## ECG
-
-Uses:
-
-- Integrated Gradients
-
-When requested, the service returns lead/time sensitivity summaries for the
-top ECG model outputs. These are not clinical localization evidence.
-
----
-
-## Echo
-
-Uses:
-
-- Temporal window occlusion for EF
-
-The current explanation path does not provide LV segmentation or visual
-overlays.
-
----
-
-# Directory Structure
-
-    ml-service/
-    │
-    ├── config/
-    ├── data/
-    ├── checkpoints/
-    ├── artifacts/
-    ├── notebooks/
-    ├── scripts/
-    │
-    ├── src/
-    │   ├── ingestion/
-    │   ├── validation/
-    │   ├── label_harmonization/
-    │   ├── preprocessing/
-    │   ├── datasets/
-    │   ├── models/
-    │   ├── losses/
-    │   ├── training/
-    │   ├── evaluation/
-    │   ├── calibration/
-    │   ├── fusion/
-    │   ├── xai/
-    │   ├── inference/
-    │   └── utils/
-    │
-    ├── api/
-    └── tests/
-
----
-
-# Main Runtime Components
-
-## Ingestion
-
-Reads:
-
-- Blood/clinical input
-- ECG files
-- Echo videos
-
-## Validation
-
-Checks whether uploaded data is valid for the requested modality.
-
-## Preprocessing
-
-Normalizes data according to its modality and dataset schema.
-
-## Models
-
-Contains the PyTorch implementations.
-
-## Training
-
-Contains independent training pipelines for:
-
-- Biomarkers
-- ECG
-- Echo
-
-## Calibration
-
-Converts raw model outputs to calibrated probabilities.
-
-## Fusion
-
-Combines available modality evidence at the decision layer.
-
-## Inference
-
-Controls the real-time progressive workflow.
-
-## XAI
-
-Generates explanations for model predictions.
+```powershell
+python -c "import torch; print(torch.cuda.is_available())"
+```
 
 ## API
 
-Provides the interface consumed by the main backend server.
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/health` | Liveness |
+| `GET` | `/v1/health` | Device and loaded-artifact status |
+| `GET` | `/v1/registry` | Configured disease registry |
+| `POST` | `/v1/inference` | Run inference on uploaded files |
+| `POST` | `/predict` | Evaluate supplied modality predictions with the fusion engine |
 
----
+Interactive documentation is at `http://localhost:3002/docs`.
 
-# Training Order
+`POST /v1/inference` needs at least one of `biomarkers`, `ecg` or `echo`, each with an HTTPS `url`:
 
-Recommended development order:
+```json
+{
+  "ecg": {
+    "url": "https://example.com/record.dat",
+    "header_url": "https://example.com/record.hea",
+    "filename": "record.dat",
+    "header_filename": "record.hea"
+  },
+  "echo": { "url": "https://example.com/study.avi" },
+  "explain": true
+}
+```
 
-    1. Blood / Clinical
-    2. ECG
-    3. Echo
-    4. Calibration
-    5. Disease Registry
-    6. Progressive Fusion
-    7. XAI integration
-    8. API integration
+`ecg.sampling_rate` can be supplied for text files without a time column.
 
-Start by validating each modality independently before implementing
-cross-modality orchestration.
+## Pipeline
 
----
+```text
+Upload references
+      │
+      ▼
+Ingestion      download to request-local temp files, check content signatures
+      │
+      ▼
+Preprocessing  convert to the exact training representation
+      │
+      ▼
+Models         blood expert · ECG expert · echo expert
+      │
+      ▼
+Calibration    applied only when a matching artifact exists
+      │
+      ▼
+Registry       staged, rule-based decision-level fusion
+      │
+      ▼
+XAI + advice   per-modality explanations, optional next-step suggestions
+```
 
-# Development
+Temporary files are removed after processing. Modalities can be uploaded in stages (blood, then ECG, then echo); the assessment updates as evidence is added, and missing modalities can produce recommendations.
 
-Create a virtual environment:
+## Input handling
 
-    python -m venv .venv
+| Modality | Supported uploads |
+|---|---|
+| Blood / serum | PDF, JPG, JPEG, PNG |
+| ECG | DICOM, WFDB (DAT + HEA), CSV, EDF |
+| Echo | AVI, MP4, multi-frame DICOM |
 
-Activate on Linux/macOS:
+SCP-ECG is a binary format with no parser here, so it is rejected rather than misread. A DICOM file must contain usable modality data, and ECG text without waveform data is rejected.
 
-    source .venv/bin/activate
+### ECG input contract
 
-Activate on Windows:
+`src/preprocessing/ecg/model_input.py` reproduces `notebooks/02_preprocessing/02_ptbxl_ecg_preprocessing.ipynb` step for step:
 
-    .venv\Scripts\activate
+1. Leads are selected and ordered I, II, III, aVR, aVL, aVF, V1–V6 by their labels in the file (WFDB `sig_name`, EDF labels, DICOM channel source, CSV header). Unlabelled files are assumed to be in standard order, and the response says so.
+2. Amplitudes are converted to millivolts from the declared unit (WFDB/EDF/DICOM), or inferred for unlabelled CSV.
+3. Zero-phase 3rd-order Butterworth high-pass at 0.5 Hz, at the source sampling rate.
+4. `scipy.signal.resample_poly` to 100 Hz, first 10 s. Shorter recordings are rejected.
+5. Per-lead z-score with the PTB-XL **training-fold** mean and standard deviation from `config/ecg_model_input.json`, which is bound to the checkpoint's SHA-256. Without a matching file the ECG model is not served, and `/v1/health` reports why.
 
-Install the package:
+CSV sampling rate comes from a `time`/`ms` column, the request field `ecg.sampling_rate`, or a standard rate inferred from a 10-second recording; otherwise the file is rejected. After retraining, regenerate the contract with `python scripts/export_ecg_model_input.py`.
 
-    pip install -e .
+On the 2,203-record PTB-XL test fold this path gives diagnostic macro-AUROC 0.925 and rhythm macro-AUROC 0.922 from both the 100 Hz and 500 Hz WFDB files. The earlier path without steps 3 and 5 gave 0.675 / 0.749. The preprocessing directory name `100hz_record_zscore` is historical; the checkpoint was trained with train-global z-score.
 
-Install development dependencies:
+### Blood-report parsing and units
 
-    pip install -e ".[dev]"
+`src/extraction/document.py` parses each line separately, accepts only whitelisted units, never splits a number, reads `BP 140/90` and `Male`/`Yes`/`No` values, and ignores qualified analytes such as "urine creatinine". `src/extraction/units.py` converts values to the training unit (for example glucose mmol/L → mg/dL, creatinine µmol/L → mg/dL, platelets 10⁹/L → /µL) and checks plausible ranges.
 
----
+Unusable values are returned with a reason under `modalities.biomarkers.details.rejected_values`, never guessed:
 
-# Example Commands
+- troponin without a printed unit (ng/mL and ng/L differ 1000×);
+- high-sensitivity troponin (ng/L, pg/mL or labelled "hs"): the Zheen label behaves like a ~0.01 ng/mL conventional-assay cut-off, below many healthy hs-troponin values;
+- CK-MB activity in U/L (the model was trained on CK-MB mass in ng/mL);
+- any unknown unit or out-of-range value.
 
-Train the biomarker model:
+Reports are mapped to the Zheen, UCI Heart Failure or Framingham feature order when every required field is present. Incomplete reports return `partial_extraction` with the missing fields. No clinical value is filled with zero or a language-model guess.
 
-    python scripts/train_biomarkers.py
+## Datasets
 
-Train ECG model:
+The project uses six datasets. They contain **no paired patients** across blood, ECG and echo. No CCTA data is used.
 
-    python scripts/train_ecg.py
+| Dataset | Modality | Endpoint | Notes |
+|---|---|---|---|
+| Zheen Heart Attack | Blood | Binary heart-attack label | See label circularity below |
+| UCI Heart Failure Clinical Records | Blood | Death event in diagnosed heart failure | `time` excluded; not reported by the service |
+| MI Complications | Blood | Post-MI complications and outcomes | Offline research only |
+| Framingham Heart Study | Blood | 10-year CHD risk (`TenYearCHD`) | Fixed-horizon risk, not a diagnosis |
+| PTB-XL | ECG | Diagnostic superclasses and rhythm labels | Multi-label |
+| EchoNet-Dynamic | Echo | Ejection fraction | 1,530 of 10,030 videos available locally |
 
-Train Echo model:
+**Zheen label circularity.** Troponin > 0.01 ng/mL or CK-MB > 6.3 ng/mL reproduces the label with 98.7% accuracy (depth-2 tree on the full dataset). The near-perfect test Brier score (0.014) reflects that rule, not independent diagnostic skill, and the registry returns this limitation with every `acute_mi` result.
 
-    python scripts/train_echo.py
+**UCI heart failure.** `DEATH_EVENT` is observed over differing follow-up periods, so the classifier does not model timing or censoring. Held-out test AUROC is 0.59 (95% CI 0.40–0.80, 14 events), so the registry marks `hf_mortality` unsupported.
 
-Calibrate trained models:
+**MI complications.** These patients already had a myocardial infarction, so the labels are not general-population diagnoses. Prediction time is the end of hospital day 1. All outcome columns and day-2/day-3 variables (`R_AB_2_n`, `R_AB_3_n`, `NA_R_2_n`, `NA_R_3_n`, `NOT_NA_2_n`, `NOT_NA_3_n`) are excluded from predictors, including the `OTEK_LANC` outcome that an earlier misspelling had leaked in. There is no inference adapter for this dataset yet.
 
-    python scripts/calibrate_models.py
+## Models
 
-Evaluate models:
+### Blood / clinical
 
-    python scripts/evaluate_models.py
+A separate estimator is selected for each source and binary target. The service loads the matching source-specific joblib model, and uses the FT-Transformer only as a fallback.
 
-Run the ML API:
+### ECG
 
-    uvicorn api.main:app --reload --host 0.0.0.0 --port 8001
+CNN + BiLSTM + Attention on 12-lead waveforms, with multi-label sigmoid outputs: five diagnostic superclasses (NORM, MI, STTC, CD, HYP) and nine rhythm labels. It has no output for specific AV-block, bundle-branch or fascicular-block labels, so those registry entries are unsupported and the CD superclass is reported instead. The 1D CNN, XResNet1D and CNN-Transformer models are kept for research comparison only.
 
----
+### Echo
 
-# Testing
+PanEcho (Holste et al., JAMA 2025), a pretrained multi-task echo video model (ConvNeXt-Tiny frame encoder, temporal Transformer, 40 task heads), is used when its checkpoint is present: 16 consecutive frames at 224×224, ImageNet-normalised, 4 clips averaged. Otherwise the R(2+1)D-18 baseline with input `(3, 32, 112, 112)` is used. Select with `ECHO_MODEL_BACKEND=auto|panecho|r2plus1d`.
 
-Run:
+Only the EF output enters the disease registry. Other PanEcho heads are returned under `extraction.echo.panecho_auxiliary` as non-validated research outputs. PanEcho weights are licensed CC BY-NC-SA 4.0 (non-commercial).
 
-    pytest
+```powershell
+# 1. install the weights (accepts panecho.pt or panecho.pt.zip)
+python scripts/prepare_panecho_checkpoint.py --source C:\path\to\panecho.pt.zip
 
-For coverage:
+# 2. zero-shot EchoNet-Dynamic evaluation of the EF head
+python -m src.evaluation.evaluate_echo_panecho --data-root data/raw/echo/echonet --tag zero_shot
 
-    pytest --cov=src --cov=api
+# 3. optional fine-tuning (GPU recommended)
+python -m src.training.train_echo_panecho --data-root data/raw/echo/echonet
 
----
+# 4. start the API; /v1/health shows loaded_panecho_pretrained or loaded_panecho_finetuned
+python -m api.main
+```
 
-# GPU
+## Calibration and confidence
 
-The project is designed for PyTorch and supports CUDA when an appropriate
-PyTorch/CUDA installation is available.
+A sigmoid output is not automatically a real-world probability.
 
-Check:
+- Platt scaling is fitted on reserved calibration predictions. Brier score, log loss, ECE and test-set bootstrap intervals are reported.
+- A target is calibrated only with at least 30 calibration rows, at least 10 examples of each class, and a calibration-split AUROC 95% CI that excludes 0.5. Dressler syndrome and recurrent MI fail the last test. The UCI cohort is always left uncalibrated.
+- Calibration artifacts are accepted only when their SHA-256 matches the exact model checkpoint.
+- Uncalibrated outputs are returned as model scores, not patient-risk percentages.
+- EF intervals use split-conformal calibration on the served predictor, giving nominal marginal coverage under exchangeability, not patient-specific uncertainty. They are fitted with `scripts/export_panecho_predictions.py` and withheld if the served clip count differs.
+- Confidence stays **LOW**. A 0.5 threshold is a configured decision rule, not a clinical action threshold.
 
-    python -c "import torch; print(torch.cuda.is_available())"
+Full results: [calibration report](artifacts/05_calibration_fusion/selected_models/v1/calibration_report.md).
 
-Check the selected device from Python:
+![Reliability diagram for 10-year CHD risk](artifacts/05_calibration_fusion/selected_models/v1/biomarker_ten_year_chd_risk_reliability.png)
 
-    python -c "import torch; print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+## Fusion
 
----
+Fusion is **decision-level and rule-based**. Scores are not averaged or multiplied, and no combined probability is invented without paired training data.
 
-# Important Limitations
+1. Each modality produces its own output.
+2. A matching calibrator is applied when available.
+3. The registry names the primary modality for each condition.
+4. Confirmatory decisions are compared only when both outputs are calibrated.
+5. Agreement never raises confidence.
 
-This system is a machine-learning research/project implementation and is not
-a clinical diagnostic device.
+Example:
 
-Important limitations include:
+```text
+Blood  Zheen heart-attack cohort label = 91%   (primary, if calibrated)
+ECG    PTB-XL MI superclass signal             (supporting, shown separately)
+Result 91% primary estimate, confidence LOW, no combined probability
+```
 
-- The six datasets do not provide paired blood + ECG + echo patients.
-- Some datasets represent specific populations rather than a general
-  population.
-- Post-MI complication predictions apply to patients represented in the
-  MI-complications cohort.
-- Model probabilities require calibration.
-- Dataset shift can reduce real-world performance.
-- Rare labels may have limited statistical power.
-- Clinical diagnosis requires qualified medical interpretation and may require
-  additional investigations.
+## Disease registry
 
-The system must never present unsupported conditions as confidently detected.
+[config/disease_registry.yaml](config/disease_registry.yaml) is the single source of truth.
 
----
+| Primary modality | Active (research-only) entries |
+|---|---|
+| Blood | Zheen heart-attack label score, 10-year CHD risk |
+| ECG | ST/T abnormalities, atrial fibrillation, sinus bradycardia, conduction disturbance, hypertrophy |
+| Echo | Left ventricular ejection fraction, reduced EF flag below 50%, reduced EF flag below 40% |
 
-# Data Integrity Principles
+All other entries, including myocardial ischemia, VT/VF, AV block, bundle branch blocks, HFrEF, heart-failure mortality and the post-MI complications, are marked unsupported. EF alone does not establish cardiomyopathy or heart failure.
 
-The project follows these rules:
+## Explainability
+
+Requested with `"explain": true`. The Express server sends it by default (disable with `ML_EXPLAIN=false`).
+
+| Modality | Method | Output |
+|---|---|---|
+| Blood | SHAP on the selected model | Feature contributions |
+| ECG | Integrated Gradients on the top outputs | Lead and time sensitivity; the zero baseline is each lead's training mean |
+| Echo | Temporal window occlusion | Change in EF per frame window |
+
+These summarise model sensitivity. They are not causal or clinical localisation evidence, and there is no fusion-level attribution.
+
+## Gemini and Pinecone (optional)
+
+Gemini recommendations are generated after model outputs, calibration and fusion, and returned under `gemini_recommendations` with `source` set to `gemini` or `local_fallback`. Gemini receives only whitelisted result fields (disease name, model risk, confidence, status, primary and detected modalities), never raw reports, waveforms, frames or patient identifiers. It cannot change probabilities or create results.
+
+Pinecone can add explanation context when configured. It never contributes to probabilities.
+
+## Training and evaluation
+
+The research workflow is notebook-first. Follow the order in [NOTEBOOK_WORKFLOW_INDEX.md](NOTEBOOK_WORKFLOW_INDEX.md):
+
+```text
+01_eda → 02_preprocessing → 03_training → 04_evaluation → 05_calibration_fusion → 06_explainability
+```
+
+Script entry points also exist:
+
+```powershell
+python -m src.training.train_biomarkers
+python -m src.training.train_ecg
+python -m src.training.train_echo
+python -m src.training.train_echo_panecho --data-root data/raw/echo/echonet
+```
+
+## Testing
+
+```powershell
+python -m pytest -q
+python -m pytest --cov=src --cov=api
+```
+
+## Limitations
+
+- No dataset pairs blood, ECG and echo for the same patient.
+- Some datasets represent specific populations.
+- Post-MI complication models apply only to patients like those in that cohort.
+- Rare labels have limited statistical power, and dataset shift can reduce performance.
+- Diagnosis requires qualified medical interpretation and may need further investigation.
+
+## Data integrity rules
 
 1. Never invent labels that do not exist in the training data.
 2. Never treat risk factors as direct diagnostic biomarkers.
-3. Never use leakage-prone variables as predictive inputs.
+3. Never use leakage-prone variables as predictors.
 4. Never fabricate multimodal pairing.
-5. Never convert arbitrary neural network scores into misleading "clinical
-   percentages".
-6. Keep model validation metrics per disease.
-7. Keep modality-specific evidence visible.
-8. Explicitly report when a disease is unsupported or when additional evidence
-   is required.
+5. Never turn arbitrary network scores into "clinical percentages".
+6. Keep validation metrics per disease and keep modality evidence visible.
+7. Report explicitly when a condition is unsupported or needs more evidence.
+
+## License
+
+Code is released under the [MIT License](../LICENSE). Dataset and pretrained-weight terms belong to their providers and must be reviewed before use or redistribution.
 
 ---
 
-# License
-
-Add the project license here.
-
-Dataset licenses and usage conditions remain subject to the individual
-dataset providers and must be reviewed before redistribution.
+<p align="center">Made with ❤️ by <b>Harshit</b></p>

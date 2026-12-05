@@ -1,160 +1,262 @@
-ml-service/
+CardioFusion-XAI ML service: folder structure
 
-NOTE: This is a historical source-tree snapshot. The current canonical notebook
-names, run order, checkpoint paths, and generated-artifact layout are defined
-in NOTEBOOK_WORKFLOW_INDEX.md. In particular, `05_fusion` is now
-`05_calibration_fusion`, `06_xai` is now `06_explainability`, and all active
-models use the versioned `checkpoints/<modality>/<dataset>/<model>/v1/` layout.
-├── README.md
-├── requirements.txt
-├── pyproject.toml
-├── .env.example
-├── .gitignore
-├── folders.txt
-├── config/
-│   ├── base.yaml
-│   ├── biomarkers.yaml
-│   ├── disease_registry.yaml
-│   ├── ecg.yaml
-│   ├── echo.yaml
-│   ├── label_taxonomy.yaml
-│   └── datasets/
-│       ├── echonet.yaml
-│       ├── framingham.yaml
-│       ├── mi_complications.yaml
-│       ├── ptbxl.yaml
-│       ├── uci_heart_failure.yaml
-│       └── zheen.yaml
-├── data/
-│   ├── raw/
-│   ├── interim/
-│   └── processed/
-├── checkpoints/
-│   ├── biomarkers/
-│   │   ├── framingham/
-│   │   ├── mi_complications/
-│   │   ├── preprocessing/
-│   │   ├── uci_heart_failure/
-│   │   └── zheen/
-│   ├── calibration/
-│   ├── ecg/
-│   │   └── ptbxl/
-│   └── echo/
-├── artifacts/
-│   ├── calibration/
-│   ├── eda/
-│   │   ├── echonet/
-│   │   ├── framingham/
-│   │   ├── mi_complications/
-│   │   ├── ptbxl/
-│   │   └── zheen/
-│   ├── fusion/
-│   ├── inference/
-│   ├── metrics/
-│   │   ├── biomarkers/
-│   │   ├── ecg/
-│   │   └── echo/
-│   └── preprocessing/
-│       └── ptbxl/
-├── notebooks/
-│   ├── 01_eda/
-│   │   ├── echonet.ipynb
-│   │   ├── framingham.ipynb
-│   │   ├── mi_complications.ipynb
-│   │   ├── ptbxl.ipynb
-│   │   ├── uci_heart_failure.ipynb
-│   │   └── zheen.ipynb
-│   ├── 02_preprocessing/
-│   │   ├── biomarkers.ipynb
-│   │   ├── echonet.ipynb
-│   │   └── ptbxl.ipynb
-│   ├── 03_training/
-│   │   ├── biomarkers/biomarkers.ipynb
-│   │   ├── ecg/
-│   │   │   ├── ptbxl_cnn_1D.ipynb
-│   │   │   ├── ptbxl_cnn_BiLSTM.ipynb
-│   │   │   └── ptbxl_cnn_resnet.ipynb
-│   │   └── echo/echonet.ipynb
-│   ├── 04_evaluation/
-│   │   ├── biomarkers/biomarkers.ipynb
-│   │   ├── ecg/ptbxl_cnn_1D.ipynb
-│   │   ├── ecg/ptbxl_cnn_BiLSTM.ipynb
-│   │   ├── ecg/ptbxl_cnn_resnet.ipynb
-│   │   └── echo/echonet.ipynb
-│   └── 05_fusion/
-│       ├── calibration.ipynb
-│       ├── fusion_evaluation.ipynb
-│       └── staged_inference.ipynb
-├── src/
-│   ├── calibration/
-│   │   ├── calibrator.py
-│   │   └── metrics.py
-│   ├── datasets/
-│   │   ├── biomarker_dataset.py
-│   │   ├── ecg_dataset.py
-│   │   ├── echo_dataset.py
-│   │   └── ptbxl_loader.py
-│   ├── echo_processing/
-│   │   └── video_reader.py
-│   ├── evaluation/
-│   │   ├── evaluator.py
-│   │   └── metrics.py
-│   ├── extraction/
-│   │   ├── document.py
-│   │   └── schemas.py
-│   ├── fusion/
-│   │   ├── disagreement_handler.py
-│   │   ├── evidence_fusion.py
-│   │   ├── modality_state.py
-│   │   ├── registry_loader.py
-│   │   └── staged_fusion.py
-│   ├── inference/
-│   │   ├── model_manager.py
-│   │   └── service.py
-│   ├── ingestion/
-│   │   ├── biomarker_reader.py
-│   │   ├── cloudinary.py
-│   │   ├── dicom.py
-│   │   └── ecg_waveform.py
-│   ├── label_harmonization/
-│   │   └── labels.py
-│   ├── models/
-│   │   ├── biomarkers/
-│   │   ├── common/
-│   │   ├── ecg/
-│   │   └── echo/
-│   ├── normalization/
-│   │   └── biomarker_adapter.py
-│   ├── pinecone/
-│   │   └── client.py
-│   ├── preprocessing/
-│   │   ├── biomarkers/
-│   │   ├── ecg/
-│   │   └── echo/
-│   ├── recommendations/
-│   │   └── gemini.py
-│   ├── training/
-│   ├── utils/
-│   └── xai/
-├── api/
+ml-service/
+├── api/                                 # FastAPI app, schemas, dependencies
 │   ├── __init__.py
 │   ├── dependencies.py
 │   ├── main.py
 │   └── schemas.py
-└── tests/
-    ├── __init__.py
-    ├── test_api.py
-    ├── test_biomarker_adapter.py
-    ├── test_calibration.py
-    ├── test_dicom.py
-    ├── test_ecg_waveform.py
-    ├── test_fusion.py
-    └── test_gemini_recommendations.py
+├── artifacts/                           # metrics, plots and reports
+│   ├── eda/                             # EDA summaries and plots
+│   ├── preprocessing/                   # preprocessing outputs
+│   ├── 03_training/                     # selected-model training records
+│   ├── 05_calibration_fusion/           # calibration report and reliability plots
+│   ├── metrics/                         # experiment metrics
+│   └── inference/                       # sample inference results
+├── checkpoints/                         # model weights (not in Git)
+│   ├── biomarkers/<dataset>/<target>/selected_gbdt_stacking/v1/  # model.joblib
+│   ├── ecg/ptbxl/selected_cnn_bilstm/v1/  # model.pt
+│   ├── echo/echonet/selected_panecho/v1/  # model.pt
+│   └── calibration/selected_models/v1/  # manifest.json and calibrators
+├── config/                              # configuration and disease registry
+│   ├── datasets/
+│   │   ├── echonet.yaml
+│   │   ├── framingham.yaml
+│   │   ├── mi_complications.yaml
+│   │   ├── ptbxl.yaml
+│   │   ├── uci_heart_failure.yaml
+│   │   └── zheen.yaml
+│   ├── base.yaml
+│   ├── biomarkers.yaml
+│   ├── disease_registry.yaml
+│   ├── ecg.yaml
+│   ├── ecg_model_input.json
+│   ├── echo.yaml
+│   └── label_taxonomy.yaml
+├── data/                                # datasets (not in Git)
+│   ├── raw/                             # local datasets
+│   └── processed/                       # generated model inputs
+├── notebooks/                           # research workflow
+│   ├── 01_eda/
+│   │   ├── 01_global_dataset_quality_audit_eda.ipynb
+│   │   ├── 02_zheen_biomarker_eda.ipynb
+│   │   ├── 03_uci_heart_failure_eda.ipynb
+│   │   ├── 04_framingham_chd_eda.ipynb
+│   │   ├── 05_myocardial_infarction_complications_eda.ipynb
+│   │   ├── 06_ptbxl_ecg_eda.ipynb
+│   │   └── 07_echonet_dynamic_eda.ipynb
+│   ├── 02_preprocessing/
+│   │   ├── 01_biomarker_sources_preprocessing.ipynb
+│   │   ├── 02_ptbxl_ecg_preprocessing.ipynb
+│   │   ├── 03_echonet_dynamic_preprocessing.ipynb
+│   │   ├── 04_panecho_baseline_preprocessing.ipynb
+│   │   ├── 05_panecho_updated_preprocessing.ipynb
+│   │   └── 06_preprocessing_artifact_validation.ipynb
+│   ├── 03_training/
+│   │   ├── biomarkers/
+│   │   │   ├── 01_multisource_biomarker_baseline_training.ipynb
+│   │   │   ├── 02_cardiac_biomarker_classical_training.ipynb
+│   │   │   ├── 03_biomarker_ft_transformer_training.ipynb
+│   │   │   └── 04_biomarker_selected_gbdt_stacking_training.ipynb
+│   │   ├── ecg/
+│   │   │   ├── 01_ptbxl_cnn_1d_training.ipynb
+│   │   │   ├── 02_ptbxl_cnn_bilstm_training.ipynb
+│   │   │   ├── 03_ptbxl_cnn_resnet_training.ipynb
+│   │   │   ├── 04_ptbxl_cnn_transformer_training.ipynb
+│   │   │   └── 05_ptbxl_selected_cnn_bilstm_training.ipynb
+│   │   └── echo/
+│   │       ├── 01_echonet_r2plus1d_training.ipynb
+│   │       ├── 02_panecho_baseline_training.ipynb
+│   │       ├── 03_panecho_finetuning_training.ipynb
+│   │       └── 04_panecho_selected_finetuning_training.ipynb
+│   ├── 04_evaluation/
+│   │   ├── biomarkers/
+│   │   │   ├── 01_multisource_biomarker_baseline_evaluation.ipynb
+│   │   │   ├── 02_cardiac_biomarker_classical_evaluation.ipynb
+│   │   │   └── 03_biomarker_ft_transformer_evaluation.ipynb
+│   │   ├── ecg/
+│   │   │   ├── 01_ptbxl_cnn_1d_evaluation.ipynb
+│   │   │   ├── 02_ptbxl_cnn_bilstm_evaluation.ipynb
+│   │   │   ├── 03_ptbxl_cnn_resnet_evaluation.ipynb
+│   │   │   └── 04_ptbxl_model_comparison_evaluation.ipynb
+│   │   └── echo/
+│   │       ├── 01_echonet_r2plus1d_evaluation.ipynb
+│   │       ├── 02_panecho_baseline_evaluation.ipynb
+│   │       └── 03_panecho_finetuning_evaluation.ipynb
+│   ├── 05_calibration_fusion/
+│   │   ├── 01_legacy_calibration_fusion.ipynb
+│   │   ├── 02_experiment_calibration_validation.ipynb
+│   │   ├── 03_selected_models_calibration_fusion.ipynb
+│   │   ├── 04_fusion_evaluation.ipynb
+│   │   ├── 05_staged_inference_fusion.ipynb
+│   │   └── 06_disease_evidence_validation_fusion.ipynb
+│   └── 06_explainability/
+│       ├── 01_biomarker_shap_explainability.ipynb
+│       ├── 02_ecg_signal_explainability.ipynb
+│       └── 03_echo_video_explainability.ipynb
+├── scripts/                             # export, checkpoint and maintenance utilities
+│   ├── export_ecg_model_input.py
+│   ├── export_panecho_predictions.py
+│   ├── normalize_selected_model_outputs.py
+│   ├── prepare_panecho_checkpoint.py
+│   ├── reorganize_notebooks.py
+│   └── repair_panecho_selected_notebook.py
+├── src/                                 # library code
+│   ├── calibration/                     # calibrators and metrics
+│   │   ├── __init__.py
+│   │   ├── calibrator.py
+│   │   └── metrics.py
+│   ├── datasets/                        # dataset classes and loaders
+│   │   ├── __init__.py
+│   │   ├── biomarker_dataset.py
+│   │   ├── ecg_dataset.py
+│   │   ├── echo_dataset.py
+│   │   ├── panecho_echonet_dataset.py
+│   │   └── ptbxl_loader.py
+│   ├── echo_processing/                 # echo video readers
+│   │   ├── panecho_reader.py
+│   │   └── video_reader.py
+│   ├── evaluation/                      # evaluation code
+│   │   ├── __init__.py
+│   │   ├── evaluate_echo_panecho.py
+│   │   ├── evaluator.py
+│   │   └── metrics.py
+│   ├── extraction/                      # blood-report parsing and units
+│   │   ├── document.py
+│   │   ├── schemas.py
+│   │   └── units.py
+│   ├── fusion/                          # staged rule-based fusion
+│   │   ├── __init__.py
+│   │   ├── disagreement_handler.py
+│   │   ├── disease_evidence_router.py
+│   │   ├── evidence_compatibility.py
+│   │   ├── evidence_fusion.py
+│   │   ├── evidence_validator.py
+│   │   ├── modality_state.py
+│   │   ├── recommendation_engine.py
+│   │   ├── registry_loader.py
+│   │   ├── result_builder.py
+│   │   └── staged_fusion.py
+│   ├── inference/                       # model manager and inference service
+│   │   ├── __init__.py
+│   │   ├── model_manager.py
+│   │   └── service.py
+│   ├── ingestion/                       # file download and format readers
+│   │   ├── __init__.py
+│   │   ├── biomarker_reader.py
+│   │   ├── cloudinary.py
+│   │   ├── dicom.py
+│   │   ├── ecg_reader.py
+│   │   ├── ecg_waveform.py
+│   │   └── echo_reader.py
+│   ├── label_harmonization/             # label mapping
+│   │   ├── __init__.py
+│   │   └── labels.py
+│   ├── models/                          # PyTorch model definitions
+│   │   ├── biomarkers/
+│   │   │   ├── __init__.py
+│   │   │   ├── ft_transformer.py
+│   │   │   ├── input_adapters.py
+│   │   │   ├── multitask_heads.py
+│   │   │   └── residual_mlp.py
+│   │   ├── common/
+│   │   │   ├── __init__.py
+│   │   │   ├── heads.py
+│   │   │   ├── mlp.py
+│   │   │   └── normalization.py
+│   │   ├── ecg/
+│   │   │   ├── __init__.py
+│   │   │   ├── cnn1d.py
+│   │   │   ├── cnn_bilstm_attention.py
+│   │   │   ├── ecg_transformer.py
+│   │   │   ├── factories.py
+│   │   │   ├── multitask_heads.py
+│   │   │   └── xresnet1d.py
+│   │   ├── echo/
+│   │   │   ├── __init__.py
+│   │   │   ├── panecho.py
+│   │   │   ├── panecho_tasks.py
+│   │   │   ├── r2plus1d.py
+│   │   │   └── regression_heads.py
+│   │   └── __init__.py
+│   ├── normalization/                   # biomarker input adapter
+│   │   └── biomarker_adapter.py
+│   ├── pinecone/                        # optional knowledge retrieval
+│   │   ├── __init__.py
+│   │   └── client.py
+│   ├── preprocessing/                   # per-modality preprocessing
+│   │   ├── biomarkers/
+│   │   │   ├── __init__.py
+│   │   │   ├── cleaning.py
+│   │   │   ├── encoding.py
+│   │   │   ├── feature_selection.py
+│   │   │   ├── imputation.py
+│   │   │   ├── leakage_guard.py
+│   │   │   └── scaling.py
+│   │   ├── ecg/
+│   │   │   ├── __init__.py
+│   │   │   ├── augmentation.py
+│   │   │   ├── filtering.py
+│   │   │   ├── model_input.py
+│   │   │   ├── normalization.py
+│   │   │   └── resample.py
+│   │   ├── echo/
+│   │   │   ├── augmentation.py
+│   │   │   ├── clip_sampling.py
+│   │   │   ├── normalization.py
+│   │   │   ├── panecho_transforms.py
+│   │   │   └── resize.py
+│   │   └── __init__.py
+│   ├── recommendations/                 # Gemini recommendations
+│   │   ├── __init__.py
+│   │   └── gemini.py
+│   ├── training/                        # training entry points
+│   │   ├── __init__.py
+│   │   ├── biomarker_training_data.py
+│   │   ├── biomarker_training_utils.py
+│   │   ├── losses.py
+│   │   ├── train_biomarkers.py
+│   │   ├── train_ecg.py
+│   │   ├── train_echo.py
+│   │   ├── train_echo_panecho.py
+│   │   └── trainer.py
+│   ├── uncertainty/                     # uncertainty and input quality
+│   │   ├── __init__.py
+│   │   ├── classification_uncertainty.py
+│   │   ├── input_quality.py
+│   │   └── regression_uncertainty.py
+│   ├── utils/                           # device and seed helpers
+│   │   ├── __init__.py
+│   │   ├── device.py
+│   │   └── seed.py
+│   └── xai/                             # SHAP, Integrated Gradients, occlusion
+│       ├── __init__.py
+│       ├── biomarker_shap.py
+│       ├── ecg_explainer.py
+│       ├── echo_explainer.py
+│       ├── evidence_trace.py
+│       ├── explanation_service.py
+│       └── visualization.py
+├── tests/                               # pytest suite
+│   ├── __init__.py
+│   ├── test_api.py
+│   ├── test_biomarker_adapter.py
+│   ├── test_calibration.py
+│   ├── test_dicom.py
+│   ├── test_ecg_waveform.py
+│   ├── test_fusion.py
+│   ├── test_gemini_recommendations.py
+│   └── test_panecho.py
+├── .env.example
+├── .gitignore
+├── NOTEBOOK_WORKFLOW_INDEX.md
+├── README.md
+├── folder_structure.txt
+├── pyproject.toml
+└── requirements.txt
 
 Notes:
-- Generated __pycache__ files, local caches, the virtual environment, and .env are excluded from this snapshot.
-- Runtime data, model checkpoints, and generated artifacts are represented by their stable directory layout rather than every generated file.
-- The registry is nested under settings and diseases; fusion unwraps diseases before iteration.
-- Biomarker validation predictions use the long schema: dataset, target, true, prediction.
-- ECG validation and biomarker validation artifacts are written under artifacts/metrics/.
-- EchoNet video processing is OpenCV-based; PyAV is intentionally not a dependency.
+- Excluded: virtual environments, caches, __pycache__, *.egg-info and .env.
+- data/ and checkpoints/ are local only; the layout shown is the one the code expects.
+- artifacts/ is summarised by top-level folder.
+- Notebook run order and artifact naming are defined in NOTEBOOK_WORKFLOW_INDEX.md.

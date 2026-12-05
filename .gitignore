@@ -2,9 +2,7 @@
 # Cardio Fusion XAI - ML Service
 # ============================================================
 
-*.docx
 output/
-
 
 # Python
 

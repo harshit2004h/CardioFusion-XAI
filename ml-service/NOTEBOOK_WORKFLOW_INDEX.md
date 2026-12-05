@@ -1,9 +1,8 @@
 # Notebook workflow and naming index
 
-The added EDA, preprocessing, training, validation, calibration fitting, evaluation and XAI workflows run from notebooks. Existing `src/training/train_*.py` entrypoints are retained in this checkout; reusable model and data helpers live under `src/`.
+EDA, preprocessing, training, validation, calibration, evaluation and explainability workflows run from notebooks. Script entry points exist in `src/training/train_*.py`, and reusable model and data helpers live under `src/`.
 
-> The historic lists below are retained as background only. Use this canonical
-> order and the filenames present in the workspace.
+See also: [ML service README](README.md) · [folder structure](folder_structure.txt)
 
 ## Canonical execution order
 
@@ -42,7 +41,7 @@ checkpoints/calibration/selected_models/v1/manifest.json
 
 ## Original notebooks
 
-Every notebook supplied in the original repository ZIP is preserved byte-for-byte. In particular, do not overwrite these original experiment notebooks when adding further variants:
+Do not overwrite these original experiment notebooks when adding further variants:
 
 - Biomarkers: `03_training/biomarkers/01_multisource_biomarker_baseline_training.ipynb`, `02_cardiac_biomarker_classical_training.ipynb`
 - ECG: `03_training/ecg/01_ptbxl_cnn_1d_training.ipynb`, `02_ptbxl_cnn_bilstm_training.ipynb`, `03_ptbxl_cnn_resnet_training.ipynb`
@@ -70,14 +69,12 @@ Every notebook supplied in the original repository ZIP is preserved byte-for-byt
 | `03_training/echo/04_panecho_selected_finetuning_training.ipynb` | PanEcho fine-tuning with internal holdout and reserved validation EF predictions |
 | `05_calibration_fusion/03_selected_models_calibration_fusion.ipynb` | Platt calibration for supported selected classification targets and split-conformal EF intervals |
 
-## Execution order
+## Running notes
 
-1. Run the numbered EDA and preprocessing notebooks. Run `01_eda/03_uci_heart_failure_eda.ipynb` for the UCI EDA slot.
-2. Run the original model training notebooks to reproduce existing baselines.
-3. Run the additional FT-Transformer biomarker notebook and CNN-Transformer ECG notebook for comparative experiments.
-4. Run the corresponding evaluation notebooks on the held-out test splits.
-5. For selected-model calibration, run the three selected-model training notebooks independently, then run `05_calibration_fusion/03_selected_models_calibration_fusion.ipynb`. Use `02_experiment_calibration_validation.ipynb` for optional experiment calibration.
-6. Run the disease-evidence orchestration and XAI notebooks.
+- Run `01_eda/03_uci_heart_failure_eda.ipynb` for the UCI EDA slot.
+- Run the original training notebooks to reproduce baselines; the FT-Transformer and CNN-Transformer notebooks are comparative experiments.
+- For selected-model calibration, run the three selected-model training notebooks independently, then `05_calibration_fusion/03_selected_models_calibration_fusion.ipynb`. `02_experiment_calibration_validation.ipynb` is for optional experiment calibration.
+- Finish with the disease-evidence orchestration and explainability notebooks.
 
 Do not train or evaluate a cross-modal predictor by pairing unrelated rows from the six independent datasets.
 
